@@ -51,6 +51,22 @@ macOS 上的上游 zmx 0.4.2 有一个已知问题，`kill` 可能无法关闭�
 
 要在新终端中自动启用，将对应命令加入终端配置。如果 Zsh 已经运行过 `compinit`，只加 `source` 命令即可。终端标签页和分屏由终端模拟器提供。 [上游终端集成文档](https://zmx.sh/shell-integration)
 
+## 在 Bash 提示符显示会话名
+
+安装 zmx-manager 后，下载提示符脚本：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/shell/prompt.bash -o "$HOME/.local/share/zmx-manager/prompt.bash"
+```
+
+在 `~/.bashrc` 的提示符设置和 Conda 初始化之后加入：
+
+```bash
+source "$HOME/.local/share/zmx-manager/prompt.bash"
+```
+
+Conda 显示当前环境时，提示符会像 `[work] (base) user@host:~$` 一样，把会话名放在最左边。在已经运行的会话中也可以执行上面的命令，下一个提示符就会生效。 [上游提示符说明](https://zmx.sh/shell-integration#shell-prompt)
+
 ## 安装管理器之前启动的会话
 
 用本工具创建的会话会自动保留原版本。如果会话是在安装管理器之前用独立的 zmx 启动的，可以运行原来的 `zmx version` 查看版本和 `socket_dir`，再登记该目录。例如原版本为 0.4.2：

@@ -51,6 +51,22 @@ Load the scripts in your shell to complete both commands and session names.
 
 For future terminals, add the corresponding line to your shell configuration. If your Zsh configuration already runs `compinit`, only add the `source` command. Terminal tabs and splits belong to your terminal emulator. [Upstream shell integration](https://zmx.sh/shell-integration)
 
+## Bash session prompt
+
+Download the prompt helper after installing zmx-manager:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/shell/prompt.bash -o "$HOME/.local/share/zmx-manager/prompt.bash"
+```
+
+Add this line to `~/.bashrc` after your prompt and Conda initialization:
+
+```bash
+source "$HOME/.local/share/zmx-manager/prompt.bash"
+```
+
+The prompt appears as `[work] (base) user@host:~$` when Conda displays an active environment. Source the same file inside an existing session to update its next prompt. [Upstream prompt integration](https://zmx.sh/shell-integration#shell-prompt)
+
 ## Sessions created before installing the manager
 
 Managed sessions upgrade automatically. If you started a session with a standalone zmx before installing the manager, run the original `zmx version` to find its version and `socket_dir`. Register that directory using the same original release.

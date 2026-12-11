@@ -21,6 +21,35 @@ def command(args, env, check=True):
     return result.stdout
 
 
+def check_bash_prompt(env):
+    script = Path(__file__).resolve().parents[1] / "shell" / "prompt.bash"
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-i"],
+        input=r"""PS1='prompt-probe$ '
+PROMPT_COMMAND='existing_hook=kept'
+source "$ZMX_PROMPT_SCRIPT"
+source "$ZMX_PROMPT_SCRIPT"
+PS1="(base) $PS1"
+printf 'existing-hook=%s\n' "$existing_hook"
+PS1=${PS1/"(base) "/}
+unset ZMX_SESSION
+exit
+""",
+        env=dict(env, TERM="dumb", ZMX_SESSION="master", ZMX_PROMPT_SCRIPT=str(script)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    output = result.stdout
+    before = output.find("[master] prompt-probe$ ")
+    during = output.find("[master] (base) prompt-probe$ ")
+    after = output.find("[master] prompt-probe$ ", during)
+    assert 0 <= before < during < after, output
+    assert "[master] [master]" not in output and "existing-hook=kept" in output, output
+
+
 def attach(binary, name, env, pidfile=None):
     args = [str(binary), "attach", name]
     if pidfile:
@@ -83,6 +112,7 @@ def close_clients(clients):
 def main(manager):
     env = {key: value for key, value in os.environ.items() if not key.startswith("ZMX_")}
     env.update(TERM="xterm-256color", SHELL="/bin/sh", ZMX_SESSION_PREFIX="ci.")
+    check_bash_prompt(env)
     with tempfile.TemporaryDirectory(prefix="zmx-test-", dir="/tmp") as temp:
         root = Path(temp)
         install = root / "install"
