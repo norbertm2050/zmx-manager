@@ -28,6 +28,8 @@ zmxctl rollback    # 恢复上一次默认版本
 
 关闭终端窗口或按 `Ctrl+\` 可断开连接并保留会话。再次执行 `zmx attach work` 会选用原版本。主动执行 `zmx kill work` 后，再创建同名会话时会使用当前默认版本。
 
+macOS 上的上游 zmx 0.4.2 有一个已知问题。结束会话时，`zmx kill` 可能卡在清理旧 socket 的步骤。需要结束该版本的会话时，先在会话内运行 `exit`，再重新连接同名会话。 [上游问题 #113](https://github.com/neurosnap/zmx/issues/113)
+
 `zmxctl status` 显示当前默认版本和 PATH 实际找到的 `zmx`。如果你已有 Homebrew 或手动安装的 zmx，请检查 PATH 顺序。运行 `zmx help` 查看上游命令，运行 `zmxctl help` 查看管理命令。
 
 ## 接入已经运行的旧会话

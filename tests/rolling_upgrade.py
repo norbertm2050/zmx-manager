@@ -26,7 +26,9 @@ def attach(binary, name, env, pidfile=None):
     if pidfile:
         script = (
             'echo "$$" >"$1"; '
-            'while IFS= read -r line; do printf "reply:%s\\n" "$line"; done'
+            'while IFS= read -r line; do '
+            'if [ "$line" = exit ]; then exit; fi; '
+            'printf "reply:%s\\n" "$line"; done'
         )
         args += ["/bin/sh", "-c", script, "sh", str(pidfile)]
     pid, tty = pty.fork()
@@ -54,6 +56,16 @@ def await_output(tty, expected):
             if expected in output:
                 return
     raise AssertionError(f"expected {expected!r} in terminal output {output!r}")
+
+
+def exit_session(tty, zmx, name, env):
+    os.write(tty, b"exit\r")
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if name not in command([zmx, "list", "--short"], env).splitlines():
+            return
+        time.sleep(0.1)
+    raise AssertionError(f"session {name!r} did not exit")
 
 
 def main(manager):
@@ -105,7 +117,12 @@ def main(manager):
                 "legacy", "new", "work"
             ]
 
-            command([zmx, "kill", "work"], env)
+            # Upstream 0.4.2 can hang in waitpid after kill on macOS (#113).
+            if sys.platform == "darwin":
+                exit_session(reattached[1], zmx, "work", env)
+                exit_session(legacy_client[1], zmx, "legacy", env)
+            else:
+                command([zmx, "kill", "work"], env)
             replacement = attach(zmx, "work", env, root / "replacement.pid")
             clients.append(replacement)
             await_output(replacement[1], b"reply:replacement")
