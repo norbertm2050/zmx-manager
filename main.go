@@ -172,6 +172,10 @@ func (i installation) control(args []string) error {
 			fmt.Println("PATH:     add the bin directory above")
 		} else {
 			fmt.Printf("PATH:     %s\n", path)
+			if !commandUses("zmx", i.path("bin", "zmx")) {
+				fmt.Println("PATH is using a different zmx installation.")
+				printPath(i.path("bin"))
+			}
 		}
 	case "versions":
 		versions, err := i.versions()

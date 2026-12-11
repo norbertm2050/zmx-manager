@@ -6,13 +6,25 @@ Rolling upgrades for [zmx](https://zmx.sh/). The manager installs official zmx b
 
 ## Install
 
+Run this in Bash or Zsh:
+
 ```sh
-curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install.sh | sh
+(set -o pipefail; curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install.sh | sh) && export PATH="$HOME/.local/share/zmx-manager/bin:$PATH" && hash -r
 ```
 
-The installer detects macOS or Linux and picks the ARM64 or x86-64 build. It adds `zmx` and `zmx-manager` to `~/.local/bin` when those paths are available. If that directory is outside your shell's `PATH`, add it once. Run `zmx-manager help` for commands and `zmx help` for the native zmx interface. [Release downloads](https://github.com/norbertm2050/zmx-manager/releases/latest)
+The installer detects macOS or Linux and picks the ARM64 or x86-64 build. The last two steps activate the managed commands in the current shell, even when another zmx is already on `PATH`. For future terminals, put `~/.local/bin` ahead of any other zmx installation, or add the managed path shown above to your shell startup file. Run `zmx-manager status` to check which executable the shell finds. [Release downloads](https://github.com/norbertm2050/zmx-manager/releases/latest)
 
-To share an installation, run the installer with `sudo sh -s -- --system` on the right side of the pipe. Add `/opt/zmx-manager/bin` to users' `PATH`. Users keep separate sessions, and an administrator runs `/opt/zmx-manager/bin/zmx-manager update` with `sudo`.
+For a shared installation, download `install.sh` and run `sudo sh install.sh --system`. Put `/opt/zmx-manager/bin` on users' `PATH`. Users keep separate sessions, and an administrator runs `/opt/zmx-manager/bin/zmx-manager update` with `sudo`.
+
+## Windows through WSL 2
+
+Install a WSL 2 distribution such as Ubuntu with `wsl --install -d Ubuntu` if you need one. After setting up the Linux user, open the distribution and run the Linux installer above. To install from PowerShell, use:
+
+```powershell
+wsl.exe -d Ubuntu --exec bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install.sh | sh'
+```
+
+Open Ubuntu in Windows Terminal and run `zmx-manager help` or `zmx attach work`. You can also download [install-windows.ps1](install-windows.ps1) and run it with `-Distribution Ubuntu` to install and verify zmx. WSL runs the Linux binaries on Windows. [WSL installation](https://learn.microsoft.com/en-us/windows/wsl/install) · [Upstream binaries](https://zmx.sh/getting-started#binaries)
 
 ## Upgrade without interrupting sessions
 

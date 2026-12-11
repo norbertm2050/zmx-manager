@@ -94,6 +94,20 @@ def main(manager):
         env["PATH"] = f"{install / 'bin'}:{env['PATH']}"
         assert "zmx-manager setup" in command([manager, "--help"], env)
         command([manager, "setup", "--prefix", install, "0.4.2"], env)
+
+        # A standalone zmx can win even if ~/.local/bin is somewhere in PATH.
+        home = root / "home"
+        share = home / ".local/share"
+        share.mkdir(parents=True)
+        (share / "zmx-manager").symlink_to(install, target_is_directory=True)
+        standalone = root / "standalone"
+        standalone.mkdir()
+        (standalone / "zmx").write_text("#!/bin/sh\nexit 0\n")
+        (standalone / "zmx").chmod(0o755)
+        shadowed_env = dict(env, HOME=str(home), PATH=f"{standalone}:{home / '.local/bin'}:{env['PATH']}")
+        setup_output = command([manager, "setup"], shadowed_env)
+        assert "Add to PATH:" in setup_output and "hash -r" in setup_output
+
         clients = []
         try:
             old_client = attach(zmx, "work", env, root / "old.pid")

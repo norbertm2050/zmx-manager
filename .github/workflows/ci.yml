@@ -6,6 +6,31 @@ permissions:
   contents: read
 
 jobs:
+  windows-launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify WSL launcher arguments
+        shell: powershell
+        run: |
+          $global:wslCalls = [System.Collections.ArrayList]::new()
+          function wsl.exe {
+            [void]$global:wslCalls.Add(@($args))
+            $global:LASTEXITCODE = 0
+          }
+          & ./install-windows.ps1 -Distribution 'Ubuntu Test'
+          if ($wslCalls.Count -ne 2) { throw 'Expected install and verification calls' }
+          foreach ($call in $wslCalls) {
+            if ($call.Count -ne 6 -or $call[0] -ne '--distribution' -or $call[1] -ne 'Ubuntu Test' -or
+                $call[2] -ne '--exec' -or $call[3] -ne 'sh' -or $call[4] -ne '-c') {
+              throw "Unexpected WSL arguments: $call"
+            }
+          }
+          if ($wslCalls[0][5] -notmatch 'zmx-manager/main/install.sh' -or
+              $wslCalls[1][5] -ne 'exec ~/.local/share/zmx-manager/bin/zmx version') {
+            throw 'Unexpected install or verification command'
+          }
+
   rolling-upgrade:
     strategy:
       fail-fast: false

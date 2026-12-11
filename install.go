@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -202,15 +203,30 @@ func linkUserCommands(dir string) error {
 			}
 		}
 	}
-	if !slices.Contains(filepath.SplitList(os.Getenv("PATH")), bin) {
-		printPath(bin)
+	managerBin := filepath.Join(dir, "bin")
+	if !commandUses("zmx", filepath.Join(managerBin, "zmx")) ||
+		!commandUses("zmx-manager", filepath.Join(managerBin, "zmx-manager")) {
+		printPath(managerBin)
 	}
 	return nil
 }
 
+func commandUses(name, target string) bool {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return false
+	}
+	actual, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	expected, err := filepath.EvalSymlinks(target)
+	return err == nil && actual == expected
+}
+
 func printPath(bin string) {
 	bin = strings.ReplaceAll(bin, "'", "'\"'\"'")
-	fmt.Printf("Add to PATH:\n  export PATH='%s':\"$PATH\"\n", bin)
+	fmt.Printf("Add to PATH:\n  export PATH='%s':\"$PATH\"\n  hash -r\n", bin)
 }
 
 func makeInstallDir(dir string) error {

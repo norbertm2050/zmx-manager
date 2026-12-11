@@ -6,13 +6,25 @@
 
 ## 一行安装
 
+在 Bash 或 Zsh 中运行：
+
 ```sh
-curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install.sh | sh
+(set -o pipefail; curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install.sh | sh) && export PATH="$HOME/.local/share/zmx-manager/bin:$PATH" && hash -r
 ```
 
-安装脚本会自动识别 macOS、Linux 和 ARM64、x86-64 架构。在路径可用时，安装器会将 `zmx` 和 `zmx-manager` 入口放入 `~/.local/bin`。如果该目录还不在终端的 `PATH` 里，添加一次即可。`zmx-manager help` 查看管理命令，`zmx help` 查看原生会话命令。 [发布包](https://github.com/norbertm2050/zmx-manager/releases/latest)
+安装脚本会自动识别 macOS、Linux 和 ARM64、x86-64 架构。命令的最后两步会让当前终端优先使用管理器，即使此前已装有另一份 zmx。要在新终端也生效，可把 `~/.local/bin` 排在其他 zmx 的路径之前，或把上面的路径设置加入终端配置。`zmx-manager status` 会显示当前找到的 zmx。 [发布包](https://github.com/norbertm2050/zmx-manager/releases/latest)
 
-多用户机器上，共享安装可以把管道右侧换成 `sudo sh -s -- --system`。各用户将 `/opt/zmx-manager/bin` 加入自己的 `PATH` 后即可独立使用。管理员通过 `sudo /opt/zmx-manager/bin/zmx-manager update` 升级。
+多用户机器上，下载 `install.sh` 后运行 `sudo sh install.sh --system`。各用户将 `/opt/zmx-manager/bin` 加入自己的 `PATH` 后即可独立使用。管理员通过 `sudo /opt/zmx-manager/bin/zmx-manager update` 升级。
+
+## 在 Windows 上通过 WSL 2 使用
+
+还没有 WSL 2 发行版时，可运行 `wsl --install -d Ubuntu` 安装 Ubuntu。设置好 Linux 用户后，打开该发行版，运行上面的 Linux 安装命令。也可以在 PowerShell 里安装：
+
+```powershell
+wsl.exe -d Ubuntu --exec bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install.sh | sh'
+```
+
+在 Windows 终端打开 Ubuntu 后，运行 `zmx-manager help` 或 `zmx attach work`。也可以下载 [install-windows.ps1](install-windows.ps1)，带 `-Distribution Ubuntu` 参数运行，安装器会验证 zmx 能否在该发行版启动。WSL 在 Windows 上运行 Linux 版程序。 [微软 WSL 安装说明](https://learn.microsoft.com/zh-cn/windows/wsl/install) · [zmx 上游发布包](https://zmx.sh/getting-started#binaries)
 
 ## 无感升级
 
