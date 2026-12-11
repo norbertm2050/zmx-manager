@@ -26,8 +26,9 @@ const version = "0.1.0"
 
 const usage = `zmx for Windows — native persistent console sessions
 
-  zmx attach NAME [--shell cmd|powershell|pwsh]
-  zmx attach NAME -- COMMAND [ARG...]
+  zmx attach NAME [COMMAND [ARG...]]
+  zmx attach NAME --shell cmd|powershell|pwsh
+  zmx run NAME COMMAND [ARG...]
   zmx list [--short]
   zmx detach [NAME]
   zmx kill NAME
@@ -99,6 +100,17 @@ func run(args []string) error {
 			return err
 		}
 		return s.attachClient(name, shell, explicit)
+	case "run", "r":
+		if len(rest) == 0 {
+			return errors.New("usage: zmx run NAME COMMAND [ARG...]")
+		}
+		if _, err := s.dial(name, 200*time.Millisecond); err != nil {
+			if _, err := s.startHost(name, "", nil, sizeForRun()); err != nil {
+				return err
+			}
+		}
+		_, err := s.call(name, request{Op: "send", Data: append([]byte(strings.Join(rest, " ")), '\r')})
+		return err
 	case "kill", "k":
 		if len(rest) != 0 {
 			return errors.New("usage: zmx kill NAME")
@@ -158,8 +170,12 @@ func attachOptions(args []string) (string, []string, error) {
 	case len(args) > 1 && args[0] == "--":
 		return "", args[1:], nil
 	default:
-		return "", nil, errors.New("usage: zmx attach NAME [--shell cmd|powershell|pwsh] or zmx attach NAME -- COMMAND [ARG...]")
+		return "", args, nil
 	}
+}
+
+func sizeForRun() windows.Coord {
+	return windows.Coord{X: 120, Y: 40}
 }
 
 func (s store) host(args []string) error {

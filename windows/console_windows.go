@@ -31,8 +31,15 @@ func shellCommand(shell, name string, explicit []string) ([]string, []string, er
 	if len(explicit) > 0 {
 		return explicit, env, nil
 	}
+	if shell == "" {
+		if _, err := exec.LookPath("powershell.exe"); err == nil {
+			shell = "powershell"
+		} else {
+			shell = "cmd"
+		}
+	}
 	switch strings.ToLower(shell) {
-	case "", "cmd", "cmd.exe":
+	case "cmd", "cmd.exe":
 		prompt := os.Getenv("PROMPT")
 		if prompt == "" {
 			prompt = "$P$G"
@@ -40,7 +47,7 @@ func shellCommand(shell, name string, explicit []string) ([]string, []string, er
 		env = append(env, "PROMPT=["+strings.ReplaceAll(name, "$", "$$")+"]$S"+prompt)
 		return []string{"cmd.exe", "/K"}, env, nil
 	case "powershell", "powershell.exe", "pwsh", "pwsh.exe":
-		executable := strings.TrimSuffix(strings.ToLower(shell), ".exe") + ".exe"
+		executable := strings.TrimSuffix(shell, ".exe") + ".exe"
 		script := `$global:__zmxOriginalPrompt = $function:prompt
 function global:prompt {
     Write-Host -NoNewline ("[" + $env:ZMX_SESSION + "] ")

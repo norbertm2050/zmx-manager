@@ -18,15 +18,23 @@ For a shared installation, download `install.sh` and run `sudo sh install.sh --s
 
 ## Native Windows sessions
 
-Download `zmx.exe` from the [native Windows release](https://github.com/norbertm2050/zmx-manager/releases/tag/windows-v0.1.0). It uses Windows ConPTY to run CMD and PowerShell sessions on Windows 10 version 1809 or later.
+Install the native Windows build from PowerShell:
 
 ```powershell
-.\zmx.exe attach work --shell powershell
-.\zmx.exe list
-.\zmx.exe attach work
+irm https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install-windows-native.ps1 | iex
 ```
 
-Press `Ctrl+\` to detach. You can also close the client window and reconnect to the same live shell. Use `--shell cmd` for Command Prompt or `--shell pwsh` for PowerShell 7. The session name appears in the prompt. This release includes `attach`, `list`, `detach`, `kill`, `send`, and `history`. The Linux and macOS version manager works with official upstream zmx releases. [Microsoft ConPTY documentation](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
+The installer detects Windows x64 or ARM64, verifies the SHA-256 checksum, installs `zmx.exe` under `%LOCALAPPDATA%\zmx\bin`, and adds that directory to the user PATH. Open a new CMD or PowerShell window afterward. You can choose a different install directory with `-InstallRoot`.
+
+The installer downloads the [native Windows release](https://github.com/norbertm2050/zmx-manager/releases/tag/windows-v0.1.1). It uses Windows ConPTY to run CMD and PowerShell sessions on Windows 10 version 1809 or later.
+
+```powershell
+zmx attach work
+zmx list
+zmx attach work
+```
+
+The default shell is PowerShell. If PowerShell is unavailable, zmx starts CMD. Use `zmx attach work --shell cmd` or `zmx attach work --shell pwsh` when you want to select one explicitly. `zmx attach work command args...` follows the same command-after-session convention as Linux and macOS. `zmx run work command args...` sends a command without attaching. Press `Ctrl+\` to detach. You can also close the client window and reconnect to the same live shell. The session name appears in the prompt. This release includes `attach`, `run`, `list`, `detach`, `kill`, `send`, and `history`. The Linux and macOS version manager works with official upstream zmx releases. [Microsoft ConPTY documentation](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
 
 ## Windows through WSL 2
 

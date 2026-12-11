@@ -12,8 +12,11 @@ import time
 
 class Client:
     def __init__(self, executable, name, shell, env):
+        args = [executable, "attach", name]
+        if shell:
+            args += ["--shell", shell]
         self.process = subprocess.Popen(
-            [executable, "attach", name, "--shell", shell],
+            args,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -70,7 +73,7 @@ def check(executable, shell, env):
 
     clients = []
     try:
-        first = Client(executable, name, shell, env)
+        first = Client(executable, name, None if shell == "default" else shell, env)
         clients.append(first)
         first.wait_for(f"[{name}]".encode())
         if shell == "cmd":
@@ -117,6 +120,7 @@ if __name__ == "__main__":
         log = Path(path) / "debug.txt"
         env["ZMX_DEBUG_LOG"] = str(log)
         try:
+            check(executable, "default", env)
             check(executable, "cmd", env)
             check(executable, "powershell", env)
         except Exception:

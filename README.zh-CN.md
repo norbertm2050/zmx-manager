@@ -18,15 +18,23 @@
 
 ## Windows 原生会话
 
-从 [Windows 原生版发布页](https://github.com/norbertm2050/zmx-manager/releases/tag/windows-v0.1.0) 下载 `zmx.exe`。它使用 Windows 自带的 ConPTY，在 Windows 10 1809 或更新版本上运行命令提示符和 PowerShell 会话。
+在 PowerShell 中运行 Windows 原生安装命令：
 
 ```powershell
-.\zmx.exe attach work --shell powershell
-.\zmx.exe list
-.\zmx.exe attach work
+irm https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install-windows-native.ps1 | iex
 ```
 
-按 `Ctrl+\` 断开连接，也可关闭终端窗口后重连原来的会话。用 `--shell cmd` 选择命令提示符，用 `--shell pwsh` 选择 PowerShell 7。提示符会显示会话名。这一版提供 `attach`、`list`、`detach`、`kill`、`send` 和 `history`。Linux 和 macOS 上的版本管理器仍使用 zmx 上游发布的程序。 [微软 ConPTY 说明](https://learn.microsoft.com/zh-cn/windows/console/creating-a-pseudoconsole-session)
+安装器会自动识别 Windows x64 或 ARM64，验证 SHA-256，把 `zmx.exe` 安装到 `%LOCALAPPDATA%\zmx\bin`，并加入当前用户的 PATH。完成后打开新的 CMD 或 PowerShell 窗口。需要自定义目录时可使用 `-InstallRoot`。
+
+安装器下载 [Windows 原生版发布包](https://github.com/norbertm2050/zmx-manager/releases/tag/windows-v0.1.1)。它使用 Windows 自带的 ConPTY，在 Windows 10 1809 或更新版本上运行命令提示符和 PowerShell 会话。
+
+```powershell
+zmx attach work
+zmx list
+zmx attach work
+```
+
+默认使用 PowerShell，没有 PowerShell 时自动使用 CMD。需要明确选择时可运行 `zmx attach work --shell cmd` 或 `zmx attach work --shell pwsh`。`zmx attach work command args...` 与 Linux、macOS 的会话名后接命令习惯一致。`zmx run work command args...` 会发送命令但不连接会话。按 `Ctrl+\` 断开连接，也可关闭终端窗口后重连原来的会话。提示符会显示会话名。这一版提供 `attach`、`run`、`list`、`detach`、`kill`、`send` 和 `history`。Linux 和 macOS 上的版本管理器仍使用 zmx 上游发布的程序。 [微软 ConPTY 说明](https://learn.microsoft.com/zh-cn/windows/console/creating-a-pseudoconsole-session)
 
 ## 在 Windows 上通过 WSL 2 使用
 
