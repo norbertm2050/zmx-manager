@@ -111,19 +111,28 @@ def close_clients(clients):
 
 
 def check_default_prompts(zmx, env, shells):
-    for shell in shells:
-        executable = shutil.which(shell)
-        if not executable:
-            continue
-        session = f"prompt-{shell}-{os.getpid()}"
-        shell_env = dict(env, SHELL=executable, ZMX_SESSION_PREFIX="")
-        pid, tty = attach(zmx, session, shell_env)
-        try:
-            await_output(tty, f"[{session}] ".encode())
-            exit_session(tty, zmx, session, shell_env)
-        finally:
-            command([zmx, "kill", session], shell_env, check=False)
-            close_clients([(pid, tty)])
+    with tempfile.TemporaryDirectory(prefix="zmx-shell-") as home:
+        Path(home, ".bash_profile").write_text("PS1='user-bash> '\n")
+        Path(home, ".zshrc").write_text("PROMPT='user-zsh> '\n")
+        for shell in shells:
+            executable = shutil.which(shell)
+            if not executable:
+                continue
+            session = f"prompt-{shell}-{os.getpid()}"
+            shell_env = dict(
+                env, HOME=home, ZDOTDIR=home, XDG_CONFIG_HOME=home,
+                SHELL=executable, ZMX_SESSION_PREFIX="",
+            )
+            pid, tty = attach(zmx, session, shell_env)
+            try:
+                expected = f"[{session}] "
+                if shell in ("bash", "zsh"):
+                    expected += f"user-{shell}> "
+                await_output(tty, expected.encode())
+                exit_session(tty, zmx, session, shell_env)
+            finally:
+                command([zmx, "kill", session], shell_env, check=False)
+                close_clients([(pid, tty)])
 
 
 def main(manager):
