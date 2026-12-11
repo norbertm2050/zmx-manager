@@ -16,6 +16,18 @@ The installer detects macOS or Linux and picks the ARM64 or x86-64 build. The la
 
 For a shared installation, download `install.sh` and run `sudo sh install.sh --system`. Put `/opt/zmx-manager/bin` on users' `PATH`. Users keep separate sessions, and an administrator runs `/opt/zmx-manager/bin/zmx-manager update` with `sudo`.
 
+## Native Windows sessions
+
+Download `zmx.exe` from the [native Windows release](https://github.com/norbertm2050/zmx-manager/releases/tag/windows-v0.1.0). It uses Windows ConPTY to run CMD and PowerShell sessions on Windows 10 version 1809 or later.
+
+```powershell
+.\zmx.exe attach work --shell powershell
+.\zmx.exe list
+.\zmx.exe attach work
+```
+
+Press `Ctrl+\` to detach. You can also close the client window and reconnect to the same live shell. Use `--shell cmd` for Command Prompt or `--shell pwsh` for PowerShell 7. The session name appears in the prompt. This release includes `attach`, `list`, `detach`, `kill`, `send`, and `history`. The Linux and macOS version manager works with official upstream zmx releases. [Microsoft ConPTY documentation](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
+
 ## Windows through WSL 2
 
 Install a WSL 2 distribution such as Ubuntu with `wsl --install -d Ubuntu` if you need one. After setting up the Linux user, open the distribution and run the Linux installer above. To install from PowerShell, use:

@@ -6,6 +6,21 @@ permissions:
   contents: read
 
 jobs:
+  windows-native:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.23.x'
+          cache-dependency-path: windows/go.sum
+      - run: go vet ./...
+        working-directory: windows
+      - run: go build -trimpath -o "$env:RUNNER_TEMP/zmx.exe" .
+        working-directory: windows
+      - run: python windows/test_session.py "$env:RUNNER_TEMP/zmx.exe"
+
   windows-launcher:
     runs-on: windows-latest
     steps:
@@ -59,4 +74,6 @@ jobs:
           second="$(sudo -u nobody "$bin/zmx" version | awk '$1 == "socket_dir" { print $2 }')"
           test -n "$first" && test -n "$second" && test "$first" != "$second"
           test -r "$first" && test ! -r "$second"
-          sudo -u nobody python3 tests/rolling_upgrade.py --shared-prompt "$bin/zmx"
+          install -m 0644 tests/rolling_upgrade.py /tmp/zmx-shared-prompt.py
+          cd /tmp
+          sudo -u nobody python3 /tmp/zmx-shared-prompt.py --shared-prompt "$bin/zmx"

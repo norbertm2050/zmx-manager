@@ -16,6 +16,18 @@
 
 多用户机器上，下载 `install.sh` 后运行 `sudo sh install.sh --system`。各用户将 `/opt/zmx-manager/bin` 加入自己的 `PATH` 后即可独立使用。管理员通过 `sudo /opt/zmx-manager/bin/zmx-manager update` 升级。
 
+## Windows 原生会话
+
+从 [Windows 原生版发布页](https://github.com/norbertm2050/zmx-manager/releases/tag/windows-v0.1.0) 下载 `zmx.exe`。它使用 Windows 自带的 ConPTY，在 Windows 10 1809 或更新版本上运行命令提示符和 PowerShell 会话。
+
+```powershell
+.\zmx.exe attach work --shell powershell
+.\zmx.exe list
+.\zmx.exe attach work
+```
+
+按 `Ctrl+\` 断开连接，也可关闭终端窗口后重连原来的会话。用 `--shell cmd` 选择命令提示符，用 `--shell pwsh` 选择 PowerShell 7。提示符会显示会话名。这一版提供 `attach`、`list`、`detach`、`kill`、`send` 和 `history`。Linux 和 macOS 上的版本管理器仍使用 zmx 上游发布的程序。 [微软 ConPTY 说明](https://learn.microsoft.com/zh-cn/windows/console/creating-a-pseudoconsole-session)
+
 ## 在 Windows 上通过 WSL 2 使用
 
 还没有 WSL 2 发行版时，可运行 `wsl --install -d Ubuntu` 安装 Ubuntu。设置好 Linux 用户后，打开该发行版，运行上面的 Linux 安装命令。也可以在 PowerShell 里安装：
