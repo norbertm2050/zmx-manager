@@ -1,0 +1,13 @@
+# The upstream client normally starts a login shell. Load the same profile
+# files before adding the prompt to this interactive Bash instance.
+if [[ -r /etc/profile ]]; then
+    source /etc/profile
+fi
+for __zmx_profile in ~/.bash_profile ~/.bash_login ~/.profile; do
+    if [[ -r $__zmx_profile ]]; then
+        source "$__zmx_profile"
+        break
+    fi
+done
+unset __zmx_profile
+source "${BASH_SOURCE[0]%/*}/prompt.bash"

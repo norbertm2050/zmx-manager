@@ -130,6 +130,9 @@ func (i installation) setup(source, version string) error {
 			return err
 		}
 	}
+	if err := i.installPrompts(); err != nil {
+		return err
+	}
 	entry := i.path("bin", "zmx")
 	link, err := os.Readlink(entry)
 	if !errors.Is(err, os.ErrNotExist) && (err != nil || (link != "zmxctl" && link != "zmx-manager")) {

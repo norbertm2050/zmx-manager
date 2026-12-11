@@ -144,7 +144,14 @@ func (i installation) route(args []string) error {
 	if len(socket) > limit {
 		return fmt.Errorf("session name %q is too long for its socket path", fullName)
 	}
-	err = r.startSession(defaultSpace, args, socket, lock)
+	var shellEnv []string
+	if attach && nameIndex == len(args)-1 {
+		args, shellEnv, err = i.promptShell(args)
+		if err != nil {
+			return err
+		}
+	}
+	err = r.startSession(defaultSpace, args, shellEnv, socket, lock)
 	lock.Close()
 	i.maybeCollect()
 	return err

@@ -51,21 +51,17 @@ Load the scripts in your shell to complete both commands and session names.
 
 For future terminals, add the corresponding line to your shell configuration. If your Zsh configuration already runs `compinit`, only add the `source` command. Terminal tabs and splits belong to your terminal emulator. [Upstream shell integration](https://zmx.sh/shell-integration)
 
-## Bash session prompt
+## Session prompt
 
-Download the prompt helper after installing zmx-manager:
+New interactive sessions show `[work]` by default in Bash, Zsh, and Fish. This also works for users of a shared installation. Conda keeps its environment label after the session name. The integration applies when `zmx attach work` launches the default shell. To use your own prompt integration, set `ZMX_MANAGER_PROMPT=0` before creating the session.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/shell/prompt.bash -o "$HOME/.local/share/zmx-manager/prompt.bash"
-```
-
-Add this line to `~/.bashrc` after your prompt and Conda initialization:
+To add the label to an already-running Bash shell, load the Bash helper from the current installation:
 
 ```bash
-source "$HOME/.local/share/zmx-manager/prompt.bash"
+source "$HOME/.local/share/zmx-manager/shell/prompt.bash"
 ```
 
-The prompt appears as `[work] (base) user@host:~$` when Conda displays an active environment. Source the same file inside an existing session to update its next prompt. [Upstream prompt integration](https://zmx.sh/shell-integration#shell-prompt)
+For a system install, use `/opt/zmx-manager/shell/prompt.bash`. [Upstream prompt integration](https://zmx.sh/shell-integration#shell-prompt)
 
 ## Sessions created before installing the manager
 

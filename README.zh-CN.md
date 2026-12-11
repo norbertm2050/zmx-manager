@@ -51,21 +51,17 @@ macOS 上的上游 zmx 0.4.2 有一个已知问题，`kill` 可能无法关闭�
 
 要在新终端中自动启用，将对应命令加入终端配置。如果 Zsh 已经运行过 `compinit`，只加 `source` 命令即可。终端标签页和分屏由终端模拟器提供。 [上游终端集成文档](https://zmx.sh/shell-integration)
 
-## 在 Bash 提示符显示会话名
+## 在提示符显示会话名
 
-安装 zmx-manager 后，下载提示符脚本：
+用 `zmx attach work` 新建默认终端时，Bash、Zsh 和 Fish 会默认在提示符前显示 `[work]`。系统级安装中的普通用户也一样。Conda 的环境名会排在会话名之后。希望沿用自己的提示符设置时，可以在新建会话前设置 `ZMX_MANAGER_PROMPT=0`。
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/shell/prompt.bash -o "$HOME/.local/share/zmx-manager/prompt.bash"
-```
-
-在 `~/.bashrc` 的提示符设置和 Conda 初始化之后加入：
+在已经运行的 Bash 会话里，可手动加载提示符脚本：
 
 ```bash
-source "$HOME/.local/share/zmx-manager/prompt.bash"
+source "$HOME/.local/share/zmx-manager/shell/prompt.bash"
 ```
 
-Conda 显示当前环境时，提示符会像 `[work] (base) user@host:~$` 一样，把会话名放在最左边。在已经运行的会话中也可以执行上面的命令，下一个提示符就会生效。 [上游提示符说明](https://zmx.sh/shell-integration#shell-prompt)
+系统级安装使用 `/opt/zmx-manager/shell/prompt.bash`。 [上游提示符说明](https://zmx.sh/shell-integration#shell-prompt)
 
 ## 安装管理器之前启动的会话
 

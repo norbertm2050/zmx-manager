@@ -335,11 +335,12 @@ func (i installation) execVersion(version string, args []string) error {
 	return r.launch(r.managed(version), args, false)
 }
 
-func (r sessionRuntime) startSession(space sessionSpace, args []string, socket string, lock *os.File) error {
+func (r sessionRuntime) startSession(space sessionSpace, args, shellEnv []string, socket string, lock *os.File) error {
 	if err := privateDir(space.Dir); err != nil {
 		return err
 	}
 	cmd := r.command(space, args, false)
+	cmd.Env = append(cmd.Env, shellEnv...)
 	lease, err := r.install.binaryLease(space.Version, syscall.LOCK_SH)
 	if err != nil {
 		return err

@@ -1,0 +1,1 @@
+_zmx_manager_source_startup .zshrc

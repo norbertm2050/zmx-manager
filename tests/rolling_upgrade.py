@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -109,6 +110,22 @@ def close_clients(clients):
         os.waitpid(pid, 0)
 
 
+def check_default_prompts(zmx, env, shells):
+    for shell in shells:
+        executable = shutil.which(shell)
+        if not executable:
+            continue
+        session = f"prompt-{shell}-{os.getpid()}"
+        shell_env = dict(env, SHELL=executable, ZMX_SESSION_PREFIX="")
+        pid, tty = attach(zmx, session, shell_env)
+        try:
+            await_output(tty, f"[{session}] ".encode())
+            exit_session(tty, zmx, session, shell_env)
+        finally:
+            command([zmx, "kill", session], shell_env, check=False)
+            close_clients([(pid, tty)])
+
+
 def main(manager):
     env = {key: value for key, value in os.environ.items() if not key.startswith("ZMX_")}
     env.update(TERM="xterm-256color", SHELL="/bin/sh", ZMX_SESSION_PREFIX="ci.")
@@ -152,6 +169,7 @@ def main(manager):
             command([ctl, "adopt", "0.4.2", legacy_dir], env)
 
             command([ctl, "install", "1.0.2"], env)
+            check_default_prompts(zmx, env, ["bash", "zsh", "fish"])
             command([ctl, "gc"], env)
             assert "0.4.2" in command([ctl, "versions"], env)
             await_output(old_client[1], b"reply:still-connected-after-update")
@@ -234,4 +252,9 @@ def main(manager):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    if len(sys.argv) > 2 and sys.argv[1] == "--shared-prompt":
+        check_default_prompts(
+            Path(sys.argv[2]), dict(os.environ, TERM="xterm-256color"), ["bash"]
+        )
+    else:
+        main(Path(sys.argv[1]).resolve())

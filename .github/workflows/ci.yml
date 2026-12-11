@@ -46,6 +46,9 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go build -trimpath -o /tmp/zmx-manager .
+      - name: Install additional test shells
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y fish zsh
       - run: python3 tests/rolling_upgrade.py /tmp/zmx-manager
       - name: Check shared installation
         if: runner.os == 'Linux'
@@ -56,3 +59,4 @@ jobs:
           second="$(sudo -u nobody "$bin/zmx" version | awk '$1 == "socket_dir" { print $2 }')"
           test -n "$first" && test -n "$second" && test "$first" != "$second"
           test -r "$first" && test ! -r "$second"
+          sudo -u nobody python3 tests/rolling_upgrade.py --shared-prompt "$bin/zmx"
