@@ -148,6 +148,9 @@ func startConsole(args, env []string, size windows.Coord) (*console, error) {
 	}
 	info := windows.StartupInfoEx{ProcThreadAttributeList: attrs.List()}
 	info.Cb = uint32(unsafe.Sizeof(info))
+	// Leave the standard handles null so Windows supplies the ConPTY
+	// handles instead of inheriting the detached host's redirected handles.
+	info.Flags = windows.STARTF_USESTDHANDLES
 
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
