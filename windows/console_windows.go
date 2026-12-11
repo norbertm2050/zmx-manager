@@ -15,10 +15,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const jobListAttribute = 0x0002000d // PROC_THREAD_ATTRIBUTE_JOB_LIST
+
 type console struct {
 	input, output *os.File
 	process, job  windows.Handle
 	pty           windows.Handle
+	ptyInput      windows.Handle
+	ptyOutput     windows.Handle
 	pid           uint32
 }
 
@@ -34,7 +38,7 @@ func shellCommand(shell, name string, explicit []string) ([]string, []string, er
 			prompt = "$P$G"
 		}
 		env = append(env, "PROMPT=["+strings.ReplaceAll(name, "$", "$$")+"]$S"+prompt)
-		return []string{"cmd.exe"}, env, nil
+		return []string{"cmd.exe", "/K"}, env, nil
 	case "powershell", "powershell.exe", "pwsh", "pwsh.exe":
 		executable := strings.TrimSuffix(strings.ToLower(shell), ".exe") + ".exe"
 		script := `$global:__zmxOriginalPrompt = $function:prompt
@@ -105,22 +109,22 @@ func startConsole(args, env []string, size windows.Coord) (*console, error) {
 	if err := windows.CreatePipe(&inputR, &inputW, nil, 0); err != nil {
 		return nil, err
 	}
-	defer windows.CloseHandle(inputR)
 	input := os.NewFile(uintptr(inputW), "ConPTY input")
 	success := false
 	defer func() {
 		if !success {
 			input.Close()
+			windows.CloseHandle(inputR)
 		}
 	}()
 	if err := windows.CreatePipe(&outputR, &outputW, nil, 0); err != nil {
 		return nil, err
 	}
-	defer windows.CloseHandle(outputW)
 	output := os.NewFile(uintptr(outputR), "ConPTY output")
 	defer func() {
 		if !success {
 			output.Close()
+			windows.CloseHandle(outputW)
 		}
 	}()
 	var pty windows.Handle
@@ -134,7 +138,7 @@ func startConsole(args, env []string, size windows.Coord) (*console, error) {
 		}
 	}()
 
-	attrs, err := windows.NewProcThreadAttributeList(1)
+	attrs, err := windows.NewProcThreadAttributeList(2)
 	if err != nil {
 		return nil, err
 	}
@@ -160,31 +164,25 @@ func startConsole(args, env []string, size windows.Coord) (*console, error) {
 		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
 		return nil, err
 	}
+	if err := attrs.Update(jobListAttribute, unsafe.Pointer(&job), unsafe.Sizeof(job)); err != nil {
+		return nil, err
+	}
 
 	var process windows.ProcessInformation
 	block := environmentBlock(env)
-	flags := uint32(windows.CREATE_SUSPENDED | windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT)
+	flags := uint32(windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT)
 	err = windows.CreateProcess(app, &command[0], nil, nil, false, flags,
 		&block[0], nil, &info.StartupInfo, &process)
 	runtime.KeepAlive(attrs)
 	if err != nil {
 		return nil, err
 	}
-	defer windows.CloseHandle(process.Thread)
-	defer func() {
-		if !success {
-			windows.TerminateProcess(process.Process, 1)
-			windows.CloseHandle(process.Process)
-		}
-	}()
-	if err := windows.AssignProcessToJobObject(job, process.Process); err != nil {
-		return nil, err
-	}
-	if _, err := windows.ResumeThread(process.Thread); err != nil {
-		return nil, err
-	}
+	windows.CloseHandle(process.Thread)
 	success = true
-	return &console{input: input, output: output, process: process.Process, job: job, pty: pty, pid: process.ProcessId}, nil
+	return &console{
+		input: input, output: output, process: process.Process, job: job,
+		pty: pty, ptyInput: inputR, ptyOutput: outputW, pid: process.ProcessId,
+	}, nil
 }
 
 func setPseudoConsoleAttribute(attrs *windows.ProcThreadAttributeListContainer, pty windows.Handle) error {
@@ -204,6 +202,8 @@ func (c *console) close(exited <-chan struct{}) {
 	_ = windows.CloseHandle(c.job)
 	<-exited
 	c.input.Close()
+	_ = windows.CloseHandle(c.ptyInput)
+	_ = windows.CloseHandle(c.ptyOutput)
 	// The output pump continues draining while ConPTY shuts down.
 	windows.ClosePseudoConsole(c.pty)
 	c.output.Close()
