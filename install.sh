@@ -60,7 +60,7 @@ verify() (
     fi
 )
 
-if ! download_api_assets || ! verify; then
+if ! download_api_assets 2>/dev/null || ! verify 2>/dev/null; then
     base=https://github.com/norbertm2050/zmx-manager
     latest="$(download -o /dev/null -w '%{url_effective}' "$base/releases/latest")"
     release="${latest#"$base/releases/tag/"}"
@@ -71,6 +71,9 @@ if ! download_api_assets || ! verify; then
     download -o "$temp/$archive.sha256" "$base/releases/download/$release/$archive.sha256"
     verify
 fi
-tar -xOzf "$temp/$archive" zmx-manager > "$temp/zmx-manager"
+if ! tar -xOzf "$temp/$archive" zmx-manager > "$temp/zmx-manager" 2>"$temp/tar.log"; then
+    cat "$temp/tar.log" >&2
+    exit 1
+fi
 chmod 0755 "$temp/zmx-manager"
 "$temp/zmx-manager" setup "$@"
