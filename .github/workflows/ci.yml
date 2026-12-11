@@ -1,0 +1,33 @@
+name: Test
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  rolling-upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - run: go vet ./...
+      - run: go build -trimpath -o /tmp/zmxctl .
+      - run: python3 tests/rolling_upgrade.py /tmp/zmxctl
+      - name: Check shared installation
+        if: runner.os == 'Linux'
+        run: |
+          sudo /tmp/zmxctl setup --prefix /opt/zmx-manager-ci 1.0.2
+          bin=/opt/zmx-manager-ci/bin
+          first="$("$bin/zmx" version | awk '$1 == "socket_dir" { print $2 }')"
+          second="$(sudo -u nobody "$bin/zmx" version | awk '$1 == "socket_dir" { print $2 }')"
+          test -n "$first" && test -n "$second" && test "$first" != "$second"
+          test -r "$first" && test ! -r "$second"

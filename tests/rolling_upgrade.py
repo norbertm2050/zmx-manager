@@ -1,0 +1,131 @@
+"""Exercise two real zmx releases through a terminal."""
+
+import errno
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def command(args, env, check=True):
+    return subprocess.run(
+        args, env=env, capture_output=True, text=True, check=check, timeout=120
+    ).stdout
+
+
+def attach(binary, name, env, pidfile=None):
+    args = [str(binary), "attach", name]
+    if pidfile:
+        script = (
+            'echo "$$" >"$1"; (while :; do echo heartbeat; sleep 1; done) & '
+            'ticker=$!; trap \'kill "$ticker" 2>/dev/null || :\' EXIT; '
+            'while IFS= read -r line; do printf "reply:%s\\n" "$line"; done'
+        )
+        args += ["/bin/sh", "-c", script, "sh", str(pidfile)]
+    pid, tty = pty.fork()
+    if pid == 0:
+        os.execve(binary, args, env)
+    return pid, tty
+
+
+def await_output(tty, expected):
+    output = b""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if select.select([tty], [], [], 0.2)[0]:
+            try:
+                part = os.read(tty, 4096)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+            if not part:
+                break
+            output += part
+            if expected in output:
+                return
+    raise AssertionError(f"expected {expected!r} in terminal output {output!r}")
+
+
+def main(manager):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("ZMX_")}
+    env.update(TERM="xterm-256color", SHELL="/bin/sh", ZMX_SESSION_PREFIX="ci.")
+    with tempfile.TemporaryDirectory(prefix="zmx-test-", dir="/tmp") as temp:
+        root = Path(temp)
+        install = root / "install"
+        zmx = install / "bin/zmx"
+        ctl = install / "bin/zmxctl"
+        legacy_bin = install / "versions/0.4.2/zmx"
+        legacy_dir = root / "legacy"
+        legacy_env = dict(env, ZMX_DIR=str(legacy_dir))
+        env["PATH"] = f"{install / 'bin'}:{env['PATH']}"
+        assert "zmxctl setup" in command([manager, "--help"], env)
+        command([manager, "setup", "--prefix", install, "0.4.2"], env)
+        clients = []
+        try:
+            old_client = attach(zmx, "work", env, root / "old.pid")
+            clients.append(old_client)
+            await_output(old_client[1], b"heartbeat")
+            worker = int((root / "old.pid").read_text())
+            assert "ci.work\t0.4.2" in command([ctl, "sessions"], env)
+
+            legacy_client = attach(legacy_bin, "legacy", legacy_env, root / "legacy.pid")
+            clients.append(legacy_client)
+            await_output(legacy_client[1], b"heartbeat")
+            command([ctl, "adopt", "0.4.2", legacy_dir], env)
+
+            command([ctl, "install", "1.0.2"], env)
+            os.write(old_client[1], b"still-connected-after-update\r")
+            await_output(old_client[1], b"reply:still-connected-after-update")
+            os.kill(worker, 0)
+            assert int((root / "old.pid").read_text()) == worker
+            command([zmx, "detach"], dict(env, ZMX_SESSION="ci.work"))
+            reattached = attach(zmx, "work", env)
+            clients.append(reattached)
+            await_output(reattached[1], b"heartbeat")
+            assert "heartbeat" in command([zmx, "history", "work"], env)
+            assert "heartbeat" in command([zmx, "history", "legacy"], env)
+
+            new_client = attach(zmx, "new", env, root / "new.pid")
+            clients.append(new_client)
+            await_output(new_client[1], b"heartbeat")
+            sessions = command([zmx, "list"], env)
+            assert "ci.work\t0.4.2" in sessions
+            assert "ci.legacy\t0.4.2" in sessions
+            assert "ci.new\t1.0.2" in sessions
+            assert command([zmx, "list", "--short"], env).splitlines() == [
+                "legacy", "new", "work"
+            ]
+
+            command([zmx, "kill", "work"], env)
+            replacement = attach(zmx, "work", env, root / "replacement.pid")
+            clients.append(replacement)
+            await_output(replacement[1], b"heartbeat")
+            assert "ci.work\t1.0.2" in command([zmx, "list"], env)
+            assert int((root / "replacement.pid").read_text()) != worker
+
+            command([ctl, "rollback"], env)
+            assert "Default:  0.4.2" in command([ctl, "status"], env)
+            assert "ci.work\t1.0.2" in command([zmx, "list"], env)
+            command([zmx, "kill", "*"], env)
+            assert command([zmx, "list", "--short"], env) == ""
+        finally:
+            command([zmx, "kill", "*"], env, check=False)
+            command([legacy_bin, "kill", "legacy"], legacy_env, check=False)
+            for pid, tty in clients:
+                os.close(tty)
+                try:
+                    os.kill(pid, signal.SIGHUP)
+                except ProcessLookupError:
+                    pass
+                os.waitpid(pid, 0)
+    print("Rolling upgrade, legacy adoption, restart, and rollback passed.")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve())
