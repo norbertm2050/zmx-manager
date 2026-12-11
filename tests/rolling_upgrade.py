@@ -34,6 +34,7 @@ def attach(binary, name, env, pidfile=None):
     pid, tty = pty.fork()
     if pid == 0:
         os.execve(binary, args, env)
+    os.set_inheritable(tty, False)
     return pid, tty
 
 
@@ -145,8 +146,9 @@ def main(manager):
         finally:
             command([zmx, "kill", "*"], env, check=False)
             command([legacy_bin, "kill", "legacy"], legacy_env, check=False)
-            for pid, tty in clients:
+            for _, tty in clients:
                 os.close(tty)
+            for pid, _ in clients:
                 try:
                     os.kill(pid, signal.SIGHUP)
                 except ProcessLookupError:
