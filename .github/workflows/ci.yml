@@ -25,8 +25,8 @@ jobs:
       - name: Check shared installation
         if: runner.os == 'Linux'
         run: |
-          sudo /tmp/zmxctl setup --prefix /opt/zmx-manager-ci 1.0.2
-          bin=/opt/zmx-manager-ci/bin
+          sudo /tmp/zmxctl setup --prefix /usr/lib/zmx-manager-ci 1.0.2
+          bin=/usr/lib/zmx-manager-ci/bin
           first="$("$bin/zmx" version | awk '$1 == "socket_dir" { print $2 }')"
           second="$(sudo -u nobody "$bin/zmx" version | awk '$1 == "socket_dir" { print $2 }')"
           test -n "$first" && test -n "$second" && test "$first" != "$second"

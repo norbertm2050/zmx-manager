@@ -13,9 +13,12 @@ import time
 
 
 def command(args, env, check=True):
-    return subprocess.run(
-        args, env=env, capture_output=True, text=True, check=check, timeout=120
-    ).stdout
+    result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=120)
+    if check and result.returncode:
+        raise AssertionError(
+            f"{args!r} exited with {result.returncode}\n{result.stdout}{result.stderr}"
+        )
+    return result.stdout
 
 
 def attach(binary, name, env, pidfile=None):
