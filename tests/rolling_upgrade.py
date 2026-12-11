@@ -68,8 +68,9 @@ def attach(binary, name, env, pidfile=None):
     return pid, tty
 
 
-def await_output(tty, expected):
+def await_output(tty, expected, abort_compinit=False):
     output = b""
+    compinit_aborted = False
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if expected.startswith(b"reply:"):
@@ -86,15 +87,25 @@ def await_output(tty, expected):
             output += part
             if expected in output:
                 return
+            if abort_compinit and not compinit_aborted and b"abort compinit [n]?" in output:
+                os.write(tty, b"n\r")
+                compinit_aborted = True
     raise AssertionError(f"expected {expected!r} in terminal output {output!r}")
 
 
 def exit_session(tty, zmx, name, env):
-    os.write(tty, b"exit\r")
     deadline = time.monotonic() + 10
+    next_send = 0
     while time.monotonic() < deadline:
         if name not in command([zmx, "list", "--short"], env).splitlines():
             return
+        if time.monotonic() >= next_send:
+            try:
+                os.write(tty, b"exit\r")
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+            next_send = time.monotonic() + 1
         time.sleep(0.1)
     raise AssertionError(f"session {name!r} did not exit")
 
@@ -128,7 +139,7 @@ def check_default_prompts(zmx, env, shells):
                 expected = f"[{session}] "
                 if shell in ("bash", "zsh"):
                     expected += f"user-{shell}> "
-                await_output(tty, expected.encode())
+                await_output(tty, expected.encode(), abort_compinit=shell == "zsh")
                 exit_session(tty, zmx, session, shell_env)
             finally:
                 command([zmx, "kill", session], shell_env, check=False)
