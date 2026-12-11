@@ -69,6 +69,17 @@ def exit_session(tty, zmx, name, env):
     raise AssertionError(f"session {name!r} did not exit")
 
 
+def close_clients(clients):
+    for _, tty in clients:
+        os.close(tty)
+    for pid, _ in clients:
+        try:
+            os.kill(pid, signal.SIGHUP)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
+
+
 def main(manager):
     env = {key: value for key, value in os.environ.items() if not key.startswith("ZMX_")}
     env.update(TERM="xterm-256color", SHELL="/bin/sh", ZMX_SESSION_PREFIX="ci.")
@@ -76,12 +87,12 @@ def main(manager):
         root = Path(temp)
         install = root / "install"
         zmx = install / "bin/zmx"
-        ctl = install / "bin/zmxctl"
+        ctl = install / "bin/zmx-manager"
         legacy_bin = install / "versions/0.4.2/zmx"
         legacy_dir = root / "legacy"
         legacy_env = dict(env, ZMX_DIR=str(legacy_dir))
         env["PATH"] = f"{install / 'bin'}:{env['PATH']}"
-        assert "zmxctl setup" in command([manager, "--help"], env)
+        assert "zmx-manager setup" in command([manager, "--help"], env)
         command([manager, "setup", "--prefix", install, "0.4.2"], env)
         clients = []
         try:
@@ -97,6 +108,8 @@ def main(manager):
             command([ctl, "adopt", "0.4.2", legacy_dir], env)
 
             command([ctl, "install", "1.0.2"], env)
+            command([ctl, "gc"], env)
+            assert "0.4.2" in command([ctl, "versions"], env)
             await_output(old_client[1], b"reply:still-connected-after-update")
             os.kill(worker, 0)
             assert int((root / "old.pid").read_text()) == worker
@@ -117,6 +130,19 @@ def main(manager):
             assert command([zmx, "list", "--short"], env).splitlines() == [
                 "legacy", "new", "work"
             ]
+            assert command(
+                ["bash", "-c", """
+                    eval "$(zmx-manager completions bash)"
+                    COMP_WORDS=(zmx attach w)
+                    COMP_CWORD=2
+                    _zmx_completions
+                    printf '%s\n' "${COMPREPLY[@]}"
+                    COMP_WORDS=(zmx-manager g)
+                    COMP_CWORD=1
+                    _zmx_manager
+                    printf '%s\n' "${COMPREPLY[@]}"
+                """], env
+            ).splitlines() == ["work", "gc"]
 
             # Upstream 0.4.2 can hang in waitpid after kill on macOS (#113).
             if sys.platform == "darwin":
@@ -124,6 +150,18 @@ def main(manager):
                 exit_session(legacy_client[1], zmx, "legacy", env)
             else:
                 command([zmx, "kill", "work"], env)
+                assert "0.4.2" in command([ctl, "versions"], env)
+                command([zmx, "kill", "legacy"], env)
+            old_clients = [old_client, legacy_client, reattached]
+            close_clients(old_clients)
+            for client in old_clients:
+                clients.remove(client)
+            for _ in range(30):
+                command([ctl, "gc"], env)
+                if not legacy_bin.exists():
+                    break
+                time.sleep(0.1)
+            assert not legacy_bin.exists(), "the last unused binary should be cleaned"
             replacement = attach(zmx, "work", env, root / "replacement.pid")
             clients.append(replacement)
             await_output(replacement[1], b"reply:replacement")
@@ -145,15 +183,9 @@ def main(manager):
             raise
         finally:
             command([zmx, "kill", "*"], env, check=False)
-            command([legacy_bin, "kill", "legacy"], legacy_env, check=False)
-            for _, tty in clients:
-                os.close(tty)
-            for pid, _ in clients:
-                try:
-                    os.kill(pid, signal.SIGHUP)
-                except ProcessLookupError:
-                    pass
-                os.waitpid(pid, 0)
+            if legacy_bin.exists():
+                command([legacy_bin, "kill", "legacy"], legacy_env, check=False)
+            close_clients(clients)
     print("Rolling upgrade, legacy adoption, restart, and rollback passed.")
 
 

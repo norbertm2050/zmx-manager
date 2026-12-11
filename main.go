@@ -12,20 +12,22 @@ import (
 	"syscall"
 )
 
-const help = `zmxctl — install and upgrade zmx while keeping existing sessions on their original version.
+const help = `zmx-manager — rolling upgrades for zmx.
 
 Usage:
-  zmxctl setup [--system | --prefix DIR] [VERSION]  Install the manager and zmx
-  zmxctl install VERSION                         Select a specific zmx version
-  zmxctl update                                  Select the latest stable version
-  zmxctl check                                   Check the latest upstream version
-  zmxctl status                                  Show the default version and PATH
-  zmxctl versions                                List installed versions
-  zmxctl rollback                                Restore the previous default
-  zmxctl sessions                                List your sessions and their versions
-  zmxctl adopt VERSION [SOCKET_DIR]               Register a pre-manager socket directory
-  zmxctl exec VERSION COMMAND [ARG...]            Run zmx in one managed version
-  zmxctl help                                    Show this help
+  zmx-manager setup [--system | --prefix DIR] [VERSION]  Install the manager and zmx
+  zmx-manager install VERSION                          Select a specific zmx version
+  zmx-manager update                                   Select the latest stable version
+  zmx-manager check                                    Check the latest upstream version
+  zmx-manager status                                   Show the default version and PATH
+  zmx-manager versions                                 List installed versions
+  zmx-manager rollback                                 Restore the previous default
+  zmx-manager sessions                                 List your sessions and their versions
+  zmx-manager gc                                       Remove unused non-default versions
+  zmx-manager completions SHELL                        Print Bash, Zsh or Fish completion
+  zmx-manager adopt VERSION [SOCKET_DIR]                Register a pre-manager socket directory
+  zmx-manager exec VERSION COMMAND [ARG...]             Run zmx in one managed version
+  zmx-manager help                                     Show this help
 
 Use zmx attach NAME to start or reconnect, and zmx list to see all sessions.
 Setup defaults to ~/.local/share/zmx-manager. System setup uses /opt/zmx-manager.
@@ -81,7 +83,7 @@ func setup(executable string, args []string) error {
 		return err
 	}
 	if flags.NArg() > 1 || (*system && *prefix != "") {
-		return errors.New("usage: zmxctl setup [--system | --prefix DIR] [VERSION]")
+		return errors.New("usage: zmx-manager setup [--system | --prefix DIR] [VERSION]")
 	}
 	dir := *prefix
 	switch {
@@ -101,7 +103,14 @@ func setup(executable string, args []string) error {
 	if err != nil {
 		return err
 	}
-	return (installation{dir: dir}).setup(executable, strings.TrimPrefix(flags.Arg(0), "v"))
+	if err := (installation{dir: dir}).setup(executable, strings.TrimPrefix(flags.Arg(0), "v")); err != nil {
+		return err
+	}
+	if !*system && *prefix == "" {
+		return linkUserCommands(dir)
+	}
+	printPath(filepath.Join(dir, "bin"))
+	return nil
 }
 
 func (i installation) control(args []string) error {
@@ -109,12 +118,12 @@ func (i installation) control(args []string) error {
 	switch command {
 	case "install":
 		if len(args) != 1 || !validVersion(strings.TrimPrefix(args[0], "v")) {
-			return errors.New("usage: zmxctl install VERSION")
+			return errors.New("usage: zmx-manager install VERSION")
 		}
 		return i.selectVersion(strings.TrimPrefix(args[0], "v"))
 	case "adopt":
 		if len(args) < 1 || len(args) > 2 {
-			return errors.New("usage: zmxctl adopt VERSION [SOCKET_DIR]")
+			return errors.New("usage: zmx-manager adopt VERSION [SOCKET_DIR]")
 		}
 		socketDir := ""
 		if len(args) == 2 {
@@ -123,15 +132,20 @@ func (i installation) control(args []string) error {
 		return i.adopt(strings.TrimPrefix(args[0], "v"), socketDir)
 	case "exec":
 		if len(args) < 2 {
-			return errors.New("usage: zmxctl exec VERSION COMMAND [ARG...]")
+			return errors.New("usage: zmx-manager exec VERSION COMMAND [ARG...]")
 		}
 		return i.execVersion(strings.TrimPrefix(args[0], "v"), args[1:])
-	case "update", "check", "status", "versions", "rollback", "sessions":
+	case "completions":
+		if len(args) != 1 {
+			return errors.New("usage: zmx-manager completions bash|zsh|fish")
+		}
+		return i.completions(args[0])
+	case "gc", "update", "check", "status", "versions", "rollback", "sessions":
 		if len(args) != 0 {
-			return fmt.Errorf("usage: zmxctl %s", command)
+			return fmt.Errorf("usage: zmx-manager %s", command)
 		}
 	default:
-		return fmt.Errorf("unknown command %q; run zmxctl help", command)
+		return fmt.Errorf("unknown command %q; run zmx-manager help", command)
 	}
 	state, err := i.readState()
 	if err != nil {
@@ -139,7 +153,12 @@ func (i installation) control(args []string) error {
 	}
 	switch command {
 	case "update":
-		return i.selectVersion("")
+		if err := i.selectVersion(""); err != nil {
+			return err
+		}
+		return i.collect()
+	case "gc":
+		return i.collect()
 	case "check":
 		latest, err := latestVersion()
 		if err != nil {

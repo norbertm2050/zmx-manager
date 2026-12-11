@@ -37,7 +37,11 @@ func (i installation) route(args []string) error {
 		if slices.ContainsFunc(args[1:], isHelp) {
 			return r.launch(defaultSpace, []string{"help"}, false)
 		}
-		return r.routeMany(command, args[1:])
+		err := r.routeMany(command, args[1:])
+		if err == nil && (command == "kill" || command == "k") {
+			i.maybeCollect()
+		}
+		return err
 	case "version", "v", "-v", "--version", "detach", "d":
 		if current := os.Getenv("ZMX_SESSION"); current != "" {
 			if !validSessionName(current) {
@@ -140,7 +144,10 @@ func (i installation) route(args []string) error {
 	if len(socket) > limit {
 		return fmt.Errorf("session name %q is too long for its socket path", fullName)
 	}
-	return r.startSession(defaultSpace, args, socket, lock)
+	err = r.startSession(defaultSpace, args, socket, lock)
+	lock.Close()
+	i.maybeCollect()
+	return err
 }
 
 func isHelp(arg string) bool { return arg == "-h" || arg == "--help" }

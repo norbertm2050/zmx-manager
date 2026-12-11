@@ -81,7 +81,7 @@ func (i installation) readState() (versionState, error) {
 	var state versionState
 	data, err := os.ReadFile(i.path("current.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return state, errors.New("no zmx installed; run zmxctl setup")
+		return state, errors.New("no zmx installed; run zmx-manager setup")
 	}
 	if err != nil {
 		return state, err
@@ -89,8 +89,8 @@ func (i installation) readState() (versionState, error) {
 	if err := json.Unmarshal(data, &state); err != nil {
 		return state, err
 	}
-	if !i.hasVersion(state.Current) || (state.Previous != "" && !i.hasVersion(state.Previous)) {
-		return state, errors.New("a selected zmx binary is missing")
+	if !i.hasVersion(state.Current) || (state.Previous != "" && !validVersion(state.Previous)) {
+		return state, errors.New("invalid zmx version selection")
 	}
 	return state, nil
 }
@@ -131,8 +131,13 @@ func (i installation) setup(source, version string) error {
 	}
 	entry := i.path("bin", "zmx")
 	link, err := os.Readlink(entry)
-	if !errors.Is(err, os.ErrNotExist) && (err != nil || link != "zmxctl") {
+	if !errors.Is(err, os.ErrNotExist) && (err != nil || (link != "zmxctl" && link != "zmx-manager")) {
 		return fmt.Errorf("existing zmx entry at %s", entry)
+	}
+	if link == "zmxctl" {
+		if err := writeFile(i.path(".legacy-runtimes"), strings.NewReader(""), 0644); err != nil {
+			return err
+		}
 	}
 	var state versionState
 	if _, err := os.Lstat(i.path("current.json")); err == nil {
@@ -154,17 +159,58 @@ func (i installation) setup(source, version string) error {
 		return err
 	}
 	defer file.Close()
-	if err := writeFile(i.path("bin", "zmxctl"), file, 0755); err != nil {
+	if err := writeFile(i.path("bin", "zmx-manager"), file, 0755); err != nil {
 		return err
 	}
 	if link == "" {
-		if err := os.Symlink("zmxctl", entry); err != nil {
-			return err
+		return os.Symlink("zmx-manager", entry)
+	}
+	if link == "zmxctl" {
+		// Keep the established entry points functional during migration.
+		return replaceLink(i.path("bin", "zmxctl"), "zmx-manager")
+	}
+	return nil
+}
+
+func replaceLink(path, target string) error {
+	staging, err := os.MkdirTemp(filepath.Dir(path), ".link-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	link := filepath.Join(staging, "link")
+	if err := os.Symlink(target, link); err != nil {
+		return err
+	}
+	return os.Rename(link, path)
+}
+
+func linkUserCommands(dir string) error {
+	bin := filepath.Join(filepath.Dir(filepath.Dir(dir)), "bin")
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		return err
+	}
+	for _, name := range []string{"zmx-manager", "zmx"} {
+		path := filepath.Join(bin, name)
+		target := filepath.Join(dir, "bin", name)
+		if err := os.Symlink(target, path); err != nil {
+			if !errors.Is(err, os.ErrExist) {
+				return err
+			}
+			if current, err := os.Readlink(path); err != nil || current != target {
+				fmt.Fprintf(os.Stderr, "Existing command at %s. Use %s.\n", path, target)
+			}
 		}
 	}
-	bin := strings.ReplaceAll(i.path("bin"), "'", "'\"'\"'")
-	fmt.Printf("Add to PATH:\n  export PATH='%s':\"$PATH\"\n", bin)
+	if !slices.Contains(filepath.SplitList(os.Getenv("PATH")), bin) {
+		printPath(bin)
+	}
 	return nil
+}
+
+func printPath(bin string) {
+	bin = strings.ReplaceAll(bin, "'", "'\"'\"'")
+	fmt.Printf("Add to PATH:\n  export PATH='%s':\"$PATH\"\n", bin)
 }
 
 func makeInstallDir(dir string) error {
@@ -195,13 +241,17 @@ func ownedDirectory(path string, forbidden os.FileMode) error {
 }
 
 func takeLock(path string) (*os.File, error) {
+	return lockFile(path, syscall.LOCK_EX)
+}
+
+func lockFile(path string, mode int) (*os.File, error) {
 	fd, err := syscall.Open(path, syscall.O_CREAT|syscall.O_RDWR|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("open lock %s: %w", path, err)
 	}
 	file := os.NewFile(uintptr(fd), path)
 	for {
-		err = syscall.Flock(fd, syscall.LOCK_EX)
+		err = syscall.Flock(fd, mode)
 		if !errors.Is(err, syscall.EINTR) {
 			break
 		}
@@ -324,14 +374,36 @@ func fetch(url string) (*http.Response, error) {
 }
 
 func latestVersion() (string, error) {
+	response, err := fetch("https://api.github.com/repos/neurosnap/zmx/releases/latest")
+	if err != nil {
+		return latestVersionFromRedirect(err)
+	}
+	defer response.Body.Close()
+	var release struct {
+		Tag string `json:"tag_name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&release); err != nil {
+		return latestVersionFromRedirect(err)
+	}
+	return parseReleaseTag(release.Tag)
+}
+
+func latestVersionFromRedirect(apiErr error) (string, error) {
 	response, err := fetch("https://github.com/neurosnap/zmx/releases/latest")
 	if err != nil {
-		return "", err
+		return "", errors.Join(apiErr, err)
 	}
-	response.Body.Close()
-	url := response.Request.URL
-	tag, ok := strings.CutPrefix(url.Path, "/neurosnap/zmx/releases/tag/v")
-	if url.Host != "github.com" || !ok || !validVersion(tag) {
+	defer response.Body.Close()
+	tag, ok := strings.CutPrefix(response.Request.URL.Path, "/neurosnap/zmx/releases/tag/")
+	if !ok || response.Request.URL.Host != "github.com" {
+		return "", errors.New("could not resolve the latest stable zmx release")
+	}
+	return parseReleaseTag(tag)
+}
+
+func parseReleaseTag(tag string) (string, error) {
+	tag, ok := strings.CutPrefix(tag, "v")
+	if !ok || !validVersion(tag) {
 		return "", errors.New("could not resolve the latest stable zmx version")
 	}
 	return tag, nil

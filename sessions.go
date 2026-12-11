@@ -45,8 +45,19 @@ func (i installation) runtime(version string) (sessionRuntime, error) {
 		namespace = filepath.Clean(namespace)
 	}
 	// Keep socket paths short, even on macOS where TMPDIR is often long.
-	hash := sha256.Sum256([]byte(i.dir + "\x00" + namespace))
-	dir := fmt.Sprintf("/tmp/zmxm-%d-%x", os.Geteuid(), hash[:8])
+	hash := sha256.Sum256([]byte(namespace))
+	dir := fmt.Sprintf("/tmp/%s%d-%x", i.runtimePrefix(), os.Geteuid(), hash[:4])
+	if _, err := os.Stat(i.path(".legacy-runtimes")); err == nil {
+		oldHash := sha256.Sum256([]byte(i.dir + "\x00" + namespace))
+		oldDir := fmt.Sprintf("/tmp/zmxm-%d-%x", os.Geteuid(), oldHash[:8])
+		if _, err := os.Lstat(oldDir); err == nil {
+			dir = oldDir
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return sessionRuntime{}, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return sessionRuntime{}, err
+	}
 	r := sessionRuntime{install: i, defaultV: version, dir: dir, namespace: namespace}
 	return r, privateDir(dir)
 }
@@ -79,7 +90,7 @@ func (r sessionRuntime) legacy() (sessionSpace, error) {
 	if err := json.Unmarshal(data, &space); err != nil {
 		return space, err
 	}
-	if !r.install.hasVersion(space.Version) || !filepath.IsAbs(space.Dir) {
+	if !validVersion(space.Version) || !filepath.IsAbs(space.Dir) {
 		return space, errors.New("invalid legacy zmx registration")
 	}
 	err = ownedDirectory(space.Dir, 0022)
@@ -90,9 +101,11 @@ func (r sessionRuntime) legacy() (sessionSpace, error) {
 }
 
 func (i installation) adopt(version, dir string) error {
-	if !i.hasVersion(version) {
-		return fmt.Errorf("zmx %q is unavailable; install that version first", version)
+	lease, err := i.binaryLease(version, syscall.LOCK_SH)
+	if err != nil {
+		return err
 	}
+	defer lease.Close()
 	r, err := i.runtime(version)
 	if err != nil {
 		return err
@@ -298,6 +311,16 @@ func (r sessionRuntime) launch(space sessionSpace, args []string, fullNames bool
 		}
 	}
 	cmd := r.command(space, args, fullNames)
+	lease, err := r.install.binaryLease(space.Version, syscall.LOCK_SH)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	// Keep the lease in the native client across exec without a supervisor.
+	_, _, errno := syscall.Syscall(syscall.SYS_FCNTL, lease.Fd(), syscall.F_SETFD, 0)
+	if errno != 0 {
+		return errno
+	}
 	return syscall.Exec(cmd.Path, cmd.Args, cmd.Environ())
 }
 
@@ -317,12 +340,19 @@ func (r sessionRuntime) startSession(space sessionSpace, args []string, socket s
 		return err
 	}
 	cmd := r.command(space, args, false)
+	lease, err := r.install.binaryLease(space.Version, syscall.LOCK_SH)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	cmd.ExtraFiles = []*os.File{lease}
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	lease.Close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	ticker := time.NewTicker(25 * time.Millisecond)
