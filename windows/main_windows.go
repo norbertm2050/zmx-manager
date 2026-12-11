@@ -45,6 +45,16 @@ func main() {
 	}
 }
 
+func trace(format string, args ...any) {
+	if path := os.Getenv("ZMX_DEBUG_LOG"); path != "" {
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		if err == nil {
+			fmt.Fprintf(file, "%d %s\n", os.Getpid(), fmt.Sprintf(format, args...))
+			file.Close()
+		}
+	}
+}
+
 func run(args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}
@@ -309,9 +319,14 @@ func (s store) attachClient(name, shell string, explicit []string) error {
 	}
 	go func() {
 		_, err := io.Copy(os.Stdout, output)
+		trace("attach output ended: %v", err)
 		done <- err
 	}()
-	go func() { done <- sendInput(send) }()
+	go func() {
+		err := sendInput(send)
+		trace("attach input ended: %v", err)
+		done <- err
+	}()
 	if term.IsTerminal(int(os.Stdout.Fd())) {
 		go watchSize(stop, size, send)
 	}

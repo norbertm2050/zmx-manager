@@ -139,6 +139,7 @@ type nativeSession struct {
 	console  *console
 	stopOnce sync.Once
 	mu       sync.Mutex
+	inputMu  sync.Mutex
 	history  []byte
 	clients  map[*subscriber]struct{}
 }
@@ -164,6 +165,7 @@ func (s store) serve(name, shell string, explicit []string, size windows.Coord) 
 		console: terminal, listener: listener, clients: make(map[*subscriber]struct{}),
 	}
 	go session.pump()
+	trace("console %d started", terminal.pid)
 	exited := make(chan struct{})
 	go func() {
 		terminal.wait()
@@ -224,6 +226,7 @@ func (s *nativeSession) pump() {
 			s.mu.Unlock()
 		}
 		if err != nil {
+			trace("console output ended: %v", err)
 			return
 		}
 	}
@@ -258,6 +261,7 @@ func (s *nativeSession) handle(conn net.Conn) {
 	reply := response{Session: s.info}
 	switch req.Op {
 	case "attach":
+		trace("client attached")
 		s.attach(conn, encoder, decoder, req.Size)
 		return
 	case "info":
@@ -266,7 +270,7 @@ func (s *nativeSession) handle(conn net.Conn) {
 		reply.History = append([]byte(nil), s.history...)
 		s.mu.Unlock()
 	case "send":
-		if _, err := s.console.input.Write(req.Data); err != nil {
+		if err := s.writeInput(req.Data); err != nil {
 			reply.Error = err.Error()
 		}
 	case "detach":
@@ -281,6 +285,12 @@ func (s *nativeSession) handle(conn net.Conn) {
 	if req.Op == "kill" && reply.Error == "" {
 		s.stop()
 	}
+}
+
+func (s *nativeSession) writeInput(data []byte) error {
+	s.inputMu.Lock()
+	defer s.inputMu.Unlock()
+	return writeAll(s.console.input, data)
 }
 
 func (s *nativeSession) attach(conn net.Conn, encoder *json.Encoder, decoder *json.Decoder, size windows.Coord) {
@@ -299,7 +309,9 @@ func (s *nativeSession) attach(conn net.Conn, encoder *json.Encoder, decoder *js
 		return
 	}
 	s.resize(size)
+	closed := make(chan struct{})
 	go func() {
+		defer close(closed)
 		defer conn.Close()
 		for {
 			var req request
@@ -308,7 +320,7 @@ func (s *nativeSession) attach(conn net.Conn, encoder *json.Encoder, decoder *js
 			}
 			switch req.Op {
 			case "input":
-				if _, err := s.console.input.Write(req.Data); err != nil {
+				if err := s.writeInput(req.Data); err != nil {
 					return
 				}
 			case "resize":
@@ -319,10 +331,18 @@ func (s *nativeSession) attach(conn net.Conn, encoder *json.Encoder, decoder *js
 	if err := writeAll(conn, history); err != nil {
 		return
 	}
-	for chunk := range client.data {
-		conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if err := writeAll(conn, chunk); err != nil {
+	for {
+		select {
+		case <-closed:
 			return
+		case chunk, ok := <-client.data:
+			if !ok {
+				return
+			}
+			conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if err := writeAll(conn, chunk); err != nil {
+				return
+			}
 		}
 	}
 }

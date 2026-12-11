@@ -194,7 +194,10 @@ func setPseudoConsoleAttribute(attrs *windows.ProcThreadAttributeListContainer, 
 }
 
 func (c *console) wait() {
-	_, _ = windows.WaitForSingleObject(c.process, windows.INFINITE)
+	event, err := windows.WaitForSingleObject(c.process, windows.INFINITE)
+	var code uint32
+	exitErr := windows.GetExitCodeProcess(c.process, &code)
+	trace("console %d exited, event %d, code %08x, errors: %v / %v", c.pid, event, code, err, exitErr)
 }
 
 func (c *console) close(exited <-chan struct{}) {

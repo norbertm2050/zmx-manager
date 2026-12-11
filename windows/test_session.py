@@ -114,5 +114,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="zmx-win-test-") as path:
         env = {key: value for key, value in os.environ.items() if not key.startswith("ZMX_")}
         env["ZMX_DIR"] = path
-        check(executable, "cmd", env)
-        check(executable, "powershell", env)
+        log = Path(path) / "debug.txt"
+        env["ZMX_DEBUG_LOG"] = str(log)
+        try:
+            check(executable, "cmd", env)
+            check(executable, "powershell", env)
+        except Exception:
+            if log.exists():
+                print(log.read_text(errors="replace"))
+            raise
