@@ -25,8 +25,7 @@ def attach(binary, name, env, pidfile=None):
     args = [str(binary), "attach", name]
     if pidfile:
         script = (
-            'echo "$$" >"$1"; (while :; do echo heartbeat; sleep 1; done) & '
-            'ticker=$!; trap \'kill "$ticker" 2>/dev/null || :\' EXIT; '
+            'echo "$$" >"$1"; '
             'while IFS= read -r line; do printf "reply:%s\\n" "$line"; done'
         )
         args += ["/bin/sh", "-c", script, "sh", str(pidfile)]
@@ -40,6 +39,8 @@ def await_output(tty, expected):
     output = b""
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
+        if expected.startswith(b"reply:"):
+            os.write(tty, expected.removeprefix(b"reply:") + b"\r")
         if select.select([tty], [], [], 0.2)[0]:
             try:
                 part = os.read(tty, 4096)
@@ -73,30 +74,29 @@ def main(manager):
         try:
             old_client = attach(zmx, "work", env, root / "old.pid")
             clients.append(old_client)
-            await_output(old_client[1], b"heartbeat")
+            await_output(old_client[1], b"reply:started")
             worker = int((root / "old.pid").read_text())
             assert "ci.work\t0.4.2" in command([ctl, "sessions"], env)
 
             legacy_client = attach(legacy_bin, "legacy", legacy_env, root / "legacy.pid")
             clients.append(legacy_client)
-            await_output(legacy_client[1], b"heartbeat")
+            await_output(legacy_client[1], b"reply:legacy-started")
             command([ctl, "adopt", "0.4.2", legacy_dir], env)
 
             command([ctl, "install", "1.0.2"], env)
-            os.write(old_client[1], b"still-connected-after-update\r")
             await_output(old_client[1], b"reply:still-connected-after-update")
             os.kill(worker, 0)
             assert int((root / "old.pid").read_text()) == worker
             command([zmx, "detach"], dict(env, ZMX_SESSION="ci.work"))
             reattached = attach(zmx, "work", env)
             clients.append(reattached)
-            await_output(reattached[1], b"heartbeat")
-            assert "heartbeat" in command([zmx, "history", "work"], env)
-            assert "heartbeat" in command([zmx, "history", "legacy"], env)
+            await_output(reattached[1], b"reply:reattached")
+            assert "reply:reattached" in command([zmx, "history", "work"], env)
+            assert "reply:legacy-started" in command([zmx, "history", "legacy"], env)
 
             new_client = attach(zmx, "new", env, root / "new.pid")
             clients.append(new_client)
-            await_output(new_client[1], b"heartbeat")
+            await_output(new_client[1], b"reply:new")
             sessions = command([zmx, "list"], env)
             assert "ci.work\t0.4.2" in sessions
             assert "ci.legacy\t0.4.2" in sessions
@@ -108,7 +108,7 @@ def main(manager):
             command([zmx, "kill", "work"], env)
             replacement = attach(zmx, "work", env, root / "replacement.pid")
             clients.append(replacement)
-            await_output(replacement[1], b"heartbeat")
+            await_output(replacement[1], b"reply:replacement")
             assert "ci.work\t1.0.2" in command([zmx, "list"], env)
             assert int((root / "replacement.pid").read_text()) != worker
 
@@ -117,6 +117,14 @@ def main(manager):
             assert "ci.work\t1.0.2" in command([zmx, "list"], env)
             command([zmx, "kill", "*"], env)
             assert command([zmx, "list", "--short"], env) == ""
+        except Exception:
+            version = command([ctl, "exec", "0.4.2", "version"], env, check=False)
+            for line in version.splitlines():
+                if line.startswith("log_dir\t"):
+                    logs = Path(line.split("\t")[-1])
+                    for log in sorted(logs.glob("*.log")):
+                        print(log.name, *log.read_text(errors="replace").splitlines()[-30:], sep="\n")
+            raise
         finally:
             command([zmx, "kill", "*"], env, check=False)
             command([legacy_bin, "kill", "legacy"], legacy_env, check=False)
