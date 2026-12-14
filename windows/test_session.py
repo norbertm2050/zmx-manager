@@ -115,11 +115,12 @@ def check(executable, shell, env):
 
 
 def check_command(executable, env):
+    env = dict(env, ZMX_CI_TOKEN="command")
     custom = Client(executable, "ci-command", env, "cmd.exe", "/k", "echo", "explicit-launch-ok")
     try:
         custom.wait_for(b"explicit-launch-ok")
         run = subprocess.run(
-            [executable, "r", "ci-command", "-d", "echo", "queued-command-ok"],
+            [executable, "r", "ci-command", "-d", "echo", "queued-%ZMX_CI_TOKEN%-ok"],
             env=env, capture_output=True, check=True, timeout=15,
         )
         assert run.stdout == b"", run.stdout

@@ -42,7 +42,7 @@ try {
         try {
             Copy-Item -LiteralPath $downloaded -Destination $staged
             if (Test-Path -LiteralPath $installed) {
-                [IO.File]::Replace($staged, $installed, $null)
+                [IO.File]::Replace($staged, $installed, [NullString]::Value)
             } else {
                 [IO.File]::Move($staged, $installed)
             }
