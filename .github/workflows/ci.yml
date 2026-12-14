@@ -17,9 +17,14 @@ jobs:
           cache-dependency-path: windows/go.sum
       - run: go vet ./...
         working-directory: windows
+      - run: go test ./...
+        working-directory: windows
       - run: go build -trimpath -o "$env:RUNNER_TEMP/zmx.exe" .
         working-directory: windows
       - run: python windows/test_session.py "$env:RUNNER_TEMP/zmx.exe"
+      - name: Verify native installer in Windows PowerShell
+        shell: powershell
+        run: ./windows/test_install.ps1 -Executable "$env:RUNNER_TEMP/zmx.exe"
 
   windows-launcher:
     runs-on: windows-latest

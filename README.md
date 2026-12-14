@@ -21,20 +21,24 @@ For a shared installation, download `install.sh` and run `sudo sh install.sh --s
 Install the native Windows build from PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install-windows-native.ps1 | iex
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install-windows-native.ps1)))
 ```
 
-The installer detects Windows x64 or ARM64, verifies the SHA-256 checksum, installs `zmx.exe` under `%LOCALAPPDATA%\zmx\bin`, and adds that directory to the user PATH. Open a new CMD or PowerShell window afterward. You can choose a different install directory with `-InstallRoot`.
+The installer detects Windows x64 or ARM64, verifies the SHA-256 checksum, installs `zmx.exe` under `%LOCALAPPDATA%\zmx\bin`, and adds that directory to the current and user PATH.
 
 The installer downloads the [native Windows release](https://github.com/norbertm2050/zmx-manager/releases/tag/windows-v0.1.1). It uses Windows ConPTY to run CMD and PowerShell sessions on Windows 10 version 1809 or later.
 
 ```powershell
 zmx attach work
 zmx list
-zmx attach work
+zmx history work
 ```
 
-The default shell is PowerShell. If PowerShell is unavailable, zmx starts CMD. Use `zmx attach work --shell cmd` or `zmx attach work --shell pwsh` when you want to select one explicitly. `zmx attach work command args...` follows the same command-after-session convention as Linux and macOS. `zmx run work command args...` sends a command without attaching. Press `Ctrl+\` to detach. You can also close the client window and reconnect to the same live shell. The session name appears in the prompt. This release includes `attach`, `run`, `list`, `detach`, `kill`, `send`, and `history`. The Linux and macOS version manager works with official upstream zmx releases. [Microsoft ConPTY documentation](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
+New sessions use Windows PowerShell when available, followed by PowerShell 7 and CMD. To choose a shell explicitly, run `zmx attach work --shell cmd` or `zmx attach work --shell pwsh`. You can also pass a program and its arguments directly after the session name.
+
+Press `Ctrl+\` or run `zmx detach` from inside the session, then run `zmx attach work` to reconnect. `zmx kill work` ends the session. The short aliases `a`, `l` or `ls`, `d`, `k`, `hi`, and `s` also work.
+
+In this Windows preview, `zmx run` queues input and returns after delivery. Advanced commands such as `wait` and session labels are available in upstream zmx on Linux and macOS. [Microsoft ConPTY documentation](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
 
 ## Windows through WSL 2
 

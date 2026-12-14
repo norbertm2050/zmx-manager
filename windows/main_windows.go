@@ -22,19 +22,23 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "0.1.0"
+const version = "0.1.1"
 
 const usage = `zmx for Windows — native persistent console sessions
 
-  zmx attach NAME [COMMAND [ARG...]]
-  zmx attach NAME --shell cmd|powershell|pwsh
-  zmx run NAME COMMAND [ARG...]
-  zmx list [--short]
-  zmx detach [NAME]
-  zmx kill NAME
-  zmx send NAME TEXT...
-  zmx history NAME
-  zmx version
+  [a]ttach NAME [COMMAND [ARG...]]
+  [a]ttach NAME --shell cmd|powershell|pwsh
+  [r]un NAME [-d] COMMAND [ARG...]
+  [l]ist|ls [--short]
+  [d]etach [NAME]
+  [k]ill NAME...
+  [s]end NAME TEXT...
+  [hi]story NAME [--vt]
+  [v]ersion
+  [h]elp
+
+New sessions start PowerShell by default, or CMD if PowerShell is unavailable.
+Run queues input in the session and returns after delivery.
 
 Press Ctrl+\ to detach and run zmx attach NAME again to reconnect.
 `
@@ -61,11 +65,11 @@ func run(args []string) error {
 		args = []string{"list"}
 	}
 	switch args[0] {
-	case "help", "-h", "--help":
+	case "help", "h", "-h", "--help":
 		fmt.Print(usage)
 		return nil
 	case "version", "v", "-v", "--version":
-		fmt.Printf("zmx-windows\t%s\n", version)
+		fmt.Printf("zmx\t%s (Windows)\n", version)
 		return nil
 	}
 	s, err := openStore()
@@ -76,18 +80,28 @@ func run(args []string) error {
 	if command == "__host" {
 		return s.host(args)
 	}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Print(usage)
+		return nil
+	}
 	if command == "list" || command == "ls" || command == "l" {
 		if len(args) > 1 || (len(args) == 1 && args[0] != "--short") {
 			return errors.New("usage: zmx list [--short]")
 		}
 		return s.printSessions(len(args) == 1)
 	}
+	if command == "kill" || command == "k" {
+		if len(args) == 0 {
+			return errors.New("usage: zmx kill NAME...")
+		}
+		return s.killSessions(args)
+	}
 	name := ""
 	rest := []string(nil)
 	if len(args) > 0 {
 		name = os.Getenv("ZMX_SESSION_PREFIX") + args[0]
 		rest = args[1:]
-	} else if command == "detach" || command == "d" || command == "history" {
+	} else if slices.Contains([]string{"detach", "d", "history", "hi"}, command) {
 		name = os.Getenv("ZMX_SESSION")
 	}
 	if !validName(name) {
@@ -101,33 +115,19 @@ func run(args []string) error {
 		}
 		return s.attachClient(name, shell, explicit)
 	case "run", "r":
+		if len(rest) > 0 && rest[0] == "-d" {
+			rest = rest[1:]
+		}
 		if len(rest) == 0 {
-			return errors.New("usage: zmx run NAME COMMAND [ARG...]")
+			return errors.New("usage: zmx run NAME [-d] COMMAND [ARG...]")
 		}
-		if _, err := s.dial(name, 200*time.Millisecond); err != nil {
-			if _, err := s.startHost(name, "", nil, sizeForRun()); err != nil {
-				return err
-			}
-		}
-		_, err := s.call(name, request{Op: "send", Data: append([]byte(strings.Join(rest, " ")), '\r')})
-		return err
-	case "kill", "k":
-		if len(rest) != 0 {
-			return errors.New("usage: zmx kill NAME")
-		}
-		reply, err := s.call(name, request{Op: "kill"})
+		conn, err := s.connectOrStart(name, "", nil, consoleSize())
 		if err != nil {
 			return err
 		}
-		path := s.metadataPath(reply.Session.HostID)
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(35 * time.Millisecond) {
-			_, err := os.Stat(path)
-			if errors.Is(err, os.ErrNotExist) {
-				fmt.Printf("killed session %s\n", reply.Session.Name)
-				return nil
-			}
-		}
-		return fmt.Errorf("session %q is still shutting down", name)
+		defer conn.Close()
+		_, err = exchange(conn, request{Op: "send", Data: append([]byte(strings.Join(rest, " ")), '\r')})
+		return err
 	case "detach", "d":
 		if len(rest) != 0 {
 			return errors.New("usage: zmx detach [NAME]")
@@ -141,18 +141,74 @@ func run(args []string) error {
 		_, err := s.call(name, request{Op: "send", Data: []byte(strings.Join(rest, " "))})
 		return err
 	case "history", "hi":
-		if len(rest) != 0 {
-			return errors.New("usage: zmx history NAME")
+		vt := len(rest) == 1 && rest[0] == "--vt"
+		if len(rest) != 0 && !vt {
+			return errors.New("usage: zmx history NAME [--vt]")
 		}
 		reply, err := s.call(name, request{Op: "history"})
 		if err != nil {
 			return err
 		}
-		defer enableVTOutput()()
-		return writeAll(os.Stdout, reply.History)
+		if vt {
+			defer enableVTOutput()()
+			return writeAll(os.Stdout, reply.History)
+		}
+		return writeAll(os.Stdout, plainHistory(reply.History))
 	default:
 		return fmt.Errorf("unknown command %q; see zmx help", command)
 	}
+}
+
+func (s store) killSessions(names []string) error {
+	var targets []string
+	prefix := os.Getenv("ZMX_SESSION_PREFIX")
+	for _, arg := range names {
+		name := prefix + arg
+		if !validName(name) {
+			return fmt.Errorf("invalid session name %q", name)
+		}
+		if !strings.HasSuffix(name, "*") {
+			targets = append(targets, name)
+			continue
+		}
+		sessions, err := s.sessions()
+		if err != nil {
+			return err
+		}
+		for _, session := range sessions {
+			if strings.HasPrefix(strings.ToLower(session.Name), strings.ToLower(strings.TrimSuffix(name, "*"))) {
+				targets = append(targets, session.Name)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return errors.New("no matching sessions")
+	}
+	seen := map[string]bool{}
+	var combined error
+	for _, target := range targets {
+		key := strings.ToLower(target)
+		if !seen[key] {
+			seen[key] = true
+			combined = errors.Join(combined, s.kill(target))
+		}
+	}
+	return combined
+}
+
+func (s store) kill(name string) error {
+	reply, err := s.call(name, request{Op: "kill"})
+	if err != nil {
+		return err
+	}
+	path := s.metadataPath(reply.Session.HostID)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(35 * time.Millisecond) {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			fmt.Printf("killed session %s\n", reply.Session.Name)
+			return nil
+		}
+	}
+	return fmt.Errorf("session %q is still shutting down", name)
 }
 
 func validName(name string) bool {
@@ -167,15 +223,13 @@ func attachOptions(args []string) (string, []string, error) {
 		return "", nil, nil
 	case len(args) == 2 && args[0] == "--shell":
 		return args[1], nil, nil
+	case args[0] == "--shell":
+		return "", nil, errors.New("usage: zmx attach NAME --shell cmd|powershell|pwsh")
 	case len(args) > 1 && args[0] == "--":
 		return "", args[1:], nil
 	default:
 		return "", args, nil
 	}
-}
-
-func sizeForRun() windows.Coord {
-	return windows.Coord{X: 120, Y: 40}
 }
 
 func (s store) host(args []string) error {
@@ -287,10 +341,7 @@ func (s store) attachClient(name, shell string, explicit []string) error {
 		return errors.New("detach from the current session before attaching")
 	}
 	size := consoleSize()
-	conn, err := s.dial(name, 200*time.Millisecond)
-	if err != nil {
-		conn, err = s.startHost(name, shell, explicit, size)
-	}
+	conn, err := s.connectOrStart(name, shell, explicit, size)
 	if err != nil {
 		return err
 	}
@@ -353,14 +404,28 @@ func (s store) attachClient(name, shell string, explicit []string) error {
 	return err
 }
 
+func (s store) connectOrStart(name, shell string, explicit []string, size windows.Coord) (net.Conn, error) {
+	conn, err := s.dial(name, 200*time.Millisecond)
+	if err == nil {
+		return conn, nil
+	}
+	if !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+		return nil, err
+	}
+	return s.startHost(name, shell, explicit, size)
+}
+
 func sendInput(send func(request) error) error {
 	data := make([]byte, 4096)
+	detachKey := os.Getenv("ZMX_NO_DETACH_KEY") == ""
 	for {
 		n, err := os.Stdin.Read(data)
 		if n > 0 {
-			end := bytes.IndexByte(data[:n], 0x1c) // Ctrl+\
-			if end == -1 {
-				end = n
+			end := n
+			if detachKey {
+				if index := bytes.IndexByte(data[:n], 0x1c); index >= 0 {
+					end = index
+				}
 			}
 			if end > 0 {
 				if sendErr := send(request{Op: "input", Data: data[:end]}); sendErr != nil {

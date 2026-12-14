@@ -11,12 +11,9 @@ import time
 
 
 class Client:
-    def __init__(self, executable, name, shell, env):
-        args = [executable, "attach", name]
-        if shell:
-            args += ["--shell", shell]
+    def __init__(self, executable, name, env, *arguments):
         self.process = subprocess.Popen(
-            args,
+            [executable, "a", name, *arguments],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -73,7 +70,8 @@ def check(executable, shell, env):
 
     clients = []
     try:
-        first = Client(executable, name, None if shell == "default" else shell, env)
+        selected_shell = () if shell == "default" else ("--shell", shell)
+        first = Client(executable, name, env, *selected_shell)
         clients.append(first)
         first.wait_for(f"[{name}]".encode())
         if shell == "cmd":
@@ -89,27 +87,46 @@ def check(executable, shell, env):
         # Simulate closing the client without asking the session to exit.
         first.close()
         clients.remove(first)
-        assert name.encode() in command("list", "--short")
-        second = Client(executable, name, shell, env)
+        assert name.encode() in command("l", "--short")
+        second = Client(executable, name, env)
         clients.append(second)
         second.wait_for(b"before_kept")
         second.send(reconnect)
         second.wait_for(b"after_kept")
         assert command("list").splitlines()[1].split(b"\t")[-1] == original_pid
-        assert b"after_kept" in command("history", name)
-        second.send(bytes([0x1C]))
+        assert b"after_kept" in command("hi", name)
+        assert b"\x1b" not in command("history", name)
+        assert b"\x1b" in command("history", name, "--vt")
+        command("d", name)
         assert second.process.wait(timeout=10) == 0
-        command("kill", name)
+        command("k", name, name)
         assert name.encode() not in command("list", "--short")
-        third = Client(executable, name, shell, env)
+        third = Client(executable, name, env, *selected_shell)
         clients.append(third)
         third.wait_for(f"[{name}]".encode())
         assert command("list").splitlines()[1].split(b"\t")[-1] != original_pid
+        third.send(bytes([0x1C]))
+        assert third.process.wait(timeout=10) == 0
         print(f"{shell}: prompt, disconnect, reconnect, history, kill, and recreate passed")
     finally:
         command("kill", name, check=False)
         for client in clients:
             client.close()
+
+
+def check_command(executable, env):
+    custom = Client(executable, "ci-command", env, "cmd.exe", "/k", "echo", "explicit-launch-ok")
+    try:
+        custom.wait_for(b"explicit-launch-ok")
+        run = subprocess.run(
+            [executable, "r", "ci-command", "-d", "echo", "queued-command-ok"],
+            env=env, capture_output=True, check=True, timeout=15,
+        )
+        assert run.stdout == b"", run.stdout
+        custom.wait_for(b"queued-command-ok")
+    finally:
+        subprocess.run([executable, "k", "ci-command*"], env=env, check=True, timeout=15)
+        custom.close()
 
 
 if __name__ == "__main__":
@@ -123,6 +140,7 @@ if __name__ == "__main__":
             check(executable, "default", env)
             check(executable, "cmd", env)
             check(executable, "powershell", env)
+            check_command(executable, env)
         except Exception:
             if log.exists():
                 print(log.read_text(errors="replace"))

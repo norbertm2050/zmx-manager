@@ -31,23 +31,19 @@ func shellCommand(shell, name string, explicit []string) ([]string, []string, er
 	if len(explicit) > 0 {
 		return explicit, env, nil
 	}
-	if shell == "" {
-		if _, err := exec.LookPath("powershell.exe"); err == nil {
-			shell = "powershell"
-		} else {
-			shell = "cmd"
-		}
+	executable, err := resolveShell(shell, windows.GetSystemDirectory, exec.LookPath)
+	if err != nil {
+		return nil, nil, err
 	}
-	switch strings.ToLower(shell) {
-	case "cmd", "cmd.exe":
+	switch strings.ToLower(filepath.Base(executable)) {
+	case "cmd.exe":
 		prompt := os.Getenv("PROMPT")
 		if prompt == "" {
 			prompt = "$P$G"
 		}
 		env = append(env, "PROMPT=["+strings.ReplaceAll(name, "$", "$$")+"]$S"+prompt)
-		return []string{"cmd.exe", "/K"}, env, nil
-	case "powershell", "powershell.exe", "pwsh", "pwsh.exe":
-		executable := strings.TrimSuffix(shell, ".exe") + ".exe"
+		return []string{executable, "/K"}, env, nil
+	default:
 		script := `$global:__zmxOriginalPrompt = $function:prompt
 function global:prompt {
     Write-Host -NoNewline ("[" + $env:ZMX_SESSION + "] ")
@@ -60,9 +56,37 @@ function global:prompt {
 			encoded = append(encoded, byte(ch), byte(ch>>8))
 		}
 		return []string{executable, "-NoLogo", "-NoExit", "-EncodedCommand", base64.StdEncoding.EncodeToString(encoded)}, env, nil
-	default:
-		return nil, nil, fmt.Errorf("unknown shell %q; choose cmd, powershell, or pwsh", shell)
 	}
+}
+
+func resolveShell(shell string, systemDirectory func() (string, error), lookup func(string) (string, error)) (string, error) {
+	shell = strings.TrimSuffix(strings.ToLower(shell), ".exe")
+	var candidates []string
+	switch shell {
+	case "":
+		candidates = []string{"powershell", "pwsh", "cmd"}
+	case "powershell", "pwsh", "cmd":
+		candidates = []string{shell}
+	default:
+		return "", fmt.Errorf("unknown shell %q; choose cmd, powershell, or pwsh", shell)
+	}
+	system, _ := systemDirectory()
+	for _, name := range candidates {
+		file := name + ".exe"
+		if system != "" && name != "pwsh" {
+			path := filepath.Join(system, file)
+			if name == "powershell" {
+				path = filepath.Join(system, "WindowsPowerShell", "v1.0", file)
+			}
+			if path, err := lookup(path); err == nil {
+				return path, nil
+			}
+		}
+		if path, err := lookup(file); err == nil {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("could not find %s on this computer", strings.Join(candidates, ", "))
 }
 
 func environmentBlock(env []string) []uint16 {

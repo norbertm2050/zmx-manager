@@ -1,5 +1,6 @@
 [CmdletBinding()]
 param(
+    [ValidatePattern('^windows-v[0-9]+\.[0-9]+\.[0-9]+$')]
     [string]$Version = "windows-v0.1.1",
     [string]$InstallRoot = "$env:LOCALAPPDATA\zmx"
 )
@@ -12,13 +13,11 @@ switch ($arch.ToUpperInvariant()) {
     default { throw "Unsupported Windows architecture: $arch" }
 }
 
-$repo = "norbertm2050/zmx-manager"
 $asset = "zmx-windows-$assetArch.zip"
 $checksumAsset = "$asset.sha256"
-$release = Invoke-RestMethod -Headers @{Accept="application/vnd.github+json"} -Uri "https://api.github.com/repos/$repo/releases/tags/$Version"
-$assetInfo = $release.assets | Where-Object name -eq $asset
-$checksumInfo = $release.assets | Where-Object name -eq $checksumAsset
-if (-not $assetInfo -or -not $checksumInfo) { throw "Release assets were not found for $Version and $assetArch." }
+$baseUri = "https://github.com/norbertm2050/zmx-manager/releases/download/$Version"
+$bin = [IO.Path]::GetFullPath((Join-Path $InstallRoot "bin"))
+if ($bin.Contains(';')) { throw "The installation path cannot contain a semicolon." }
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ("zmx-install-" + [Guid]::NewGuid())
 $zip = Join-Path $temp $asset
@@ -26,23 +25,44 @@ $checksum = Join-Path $temp $checksumAsset
 $extract = Join-Path $temp "extract"
 New-Item -ItemType Directory -Force -Path $temp | Out-Null
 try {
-    Invoke-WebRequest -Headers @{Accept="application/octet-stream"} -Uri $assetInfo.browser_download_url -OutFile $zip
-    Invoke-WebRequest -Headers @{Accept="application/octet-stream"} -Uri $checksumInfo.browser_download_url -OutFile $checksum
-    $expected = ((Get-Content -Raw $checksum).Trim() -split "\s+")[0].ToLowerInvariant()
-    $actual = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-    if ($actual -ne $expected) { throw "SHA-256 verification failed." }
+    Invoke-WebRequest -UseBasicParsing -Uri "$baseUri/$asset" -OutFile $zip
+    Invoke-WebRequest -UseBasicParsing -Uri "$baseUri/$checksumAsset" -OutFile $checksum
+    $expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split "\s+")[0]
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
+    if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or $actual -ne $expected) { throw "SHA-256 verification failed." }
     Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
-    $bin = Join-Path $InstallRoot "bin"
+    $downloaded = Join-Path $extract "zmx.exe"
+    $installed = Join-Path $bin "zmx.exe"
+    & $downloaded version
+    if ($LASTEXITCODE -ne 0) { throw "The downloaded zmx could not run on this machine." }
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
-    Copy-Item (Join-Path $extract "zmx.exe") (Join-Path $bin "zmx.exe") -Force
+    if (-not (Test-Path -LiteralPath $installed) -or
+            (Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $downloaded).Hash) {
+        $staged = Join-Path $bin (".zmx-" + [Guid]::NewGuid() + ".exe")
+        try {
+            Copy-Item -LiteralPath $downloaded -Destination $staged
+            if (Test-Path -LiteralPath $installed) {
+                [IO.File]::Replace($staged, $installed, $null)
+            } else {
+                [IO.File]::Move($staged, $installed)
+            }
+        } catch {
+            throw "Could not install $installed. If another zmx process is using that file, close it and retry. $($_.Exception.Message)"
+        } finally {
+            Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Copy-Item -LiteralPath (Join-Path $extract "ThirdPartyNotices.txt") -Destination $bin -Force
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     $parts = @($userPath -split ";" | Where-Object { $_ -and $_ -ne $bin })
-    [Environment]::SetEnvironmentVariable("Path", (($parts + $bin) -join ";"), "User")
-    $env:Path = "$bin;$env:Path"
-    & (Join-Path $bin "zmx.exe") version
+    $newUserPath = (@($bin) + $parts) -join ";"
+    if ($newUserPath -ne $userPath) {
+        [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
+    }
+    $env:Path = (@($bin) + @($env:Path -split ";" | Where-Object { $_ -and $_ -ne $bin })) -join ";"
     Write-Output "Installed zmx native Windows ($assetArch) to $bin"
-    Write-Output "Open a new PowerShell or CMD window before using zmx."
+    Write-Output "Run zmx help here, or open a new PowerShell or CMD window."
 }
 finally {
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $temp
+    Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }

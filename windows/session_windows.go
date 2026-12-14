@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,6 +84,10 @@ func (s store) call(name string, req request) (response, error) {
 		return response{}, fmt.Errorf("could not connect to %q: %w", name, err)
 	}
 	defer conn.Close()
+	return exchange(conn, req)
+}
+
+func exchange(conn net.Conn, req request) (response, error) {
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return response{}, err
@@ -95,6 +100,12 @@ func (s store) call(name string, req request) (response, error) {
 		return response{}, errors.New(reply.Error)
 	}
 	return reply, nil
+}
+
+var terminalSequence = regexp.MustCompile("\x1b(?:\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|[PX^_][^\x1b]*\x1b\\\\|[ -/]*[@-Z\\\\-_])")
+
+func plainHistory(history []byte) []byte {
+	return terminalSequence.ReplaceAll(history, nil)
 }
 
 func (s store) metadataPath(hostID int) string {

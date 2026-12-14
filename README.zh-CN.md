@@ -21,20 +21,24 @@
 在 PowerShell 中运行 Windows 原生安装命令：
 
 ```powershell
-irm https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install-windows-native.ps1 | iex
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/norbertm2050/zmx-manager/main/install-windows-native.ps1)))
 ```
 
-安装器会自动识别 Windows x64 或 ARM64，验证 SHA-256，把 `zmx.exe` 安装到 `%LOCALAPPDATA%\zmx\bin`，并加入当前用户的 PATH。完成后打开新的 CMD 或 PowerShell 窗口。需要自定义目录时可使用 `-InstallRoot`。
+安装器会自动识别 Windows x64 或 ARM64，验证 SHA-256，把 `zmx.exe` 安装到 `%LOCALAPPDATA%\zmx\bin`，并加入当前终端和用户的 PATH。
 
 安装器下载 [Windows 原生版发布包](https://github.com/norbertm2050/zmx-manager/releases/tag/windows-v0.1.1)。它使用 Windows 自带的 ConPTY，在 Windows 10 1809 或更新版本上运行命令提示符和 PowerShell 会话。
 
 ```powershell
 zmx attach work
 zmx list
-zmx attach work
+zmx history work
 ```
 
-默认使用 PowerShell，没有 PowerShell 时自动使用 CMD。需要明确选择时可运行 `zmx attach work --shell cmd` 或 `zmx attach work --shell pwsh`。`zmx attach work command args...` 与 Linux、macOS 的会话名后接命令习惯一致。`zmx run work command args...` 会发送命令但不连接会话。按 `Ctrl+\` 断开连接，也可关闭终端窗口后重连原来的会话。提示符会显示会话名。这一版提供 `attach`、`run`、`list`、`detach`、`kill`、`send` 和 `history`。Linux 和 macOS 上的版本管理器仍使用 zmx 上游发布的程序。 [微软 ConPTY 说明](https://learn.microsoft.com/zh-cn/windows/console/creating-a-pseudoconsole-session)
+新会话按 Windows PowerShell、PowerShell 7、CMD 的顺序选择可用的终端。可通过 `zmx attach work --shell cmd` 或 `zmx attach work --shell pwsh` 手动选择，也可以在会话名后直接跟程序和参数。
+
+在会话内按 `Ctrl+\` 或执行 `zmx detach` 即可断开，之后用 `zmx attach work` 重连。`zmx kill work` 会结束会话。也可以使用 `a`、`l` 或 `ls`、`d`、`k`、`hi` 和 `s` 等短命令。
+
+Windows 预览版的 `zmx run` 会在发送命令后返回。`wait` 和会话标签等进阶功能目前由 Linux、macOS 上的上游 zmx 提供。 [微软 ConPTY 说明](https://learn.microsoft.com/zh-cn/windows/console/creating-a-pseudoconsole-session)
 
 ## 在 Windows 上通过 WSL 2 使用
 
